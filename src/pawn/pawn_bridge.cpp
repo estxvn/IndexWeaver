@@ -15,6 +15,7 @@ namespace {
 constexpr std::size_t handleCells = 3;
 constexpr std::size_t versionCells = 3;
 constexpr std::size_t statsCells = 7;
+constexpr std::size_t groupStatsCells = 8;
 Manager* active = nullptr;
 
 [[nodiscard]] constexpr cell to_cell(Status status) noexcept {
@@ -84,18 +85,24 @@ cell invoke(AMX* amx, const cell* params, Function function) noexcept {
     }
 }
 
+template<bool Groups>
 cell AMX_NATIVE_CALL create(AMX* amx, const cell* p) {
-    return invoke<2>(amx, p, [](const Context& c) {
-        const auto mode = static_cast<Mode>(c.args[1]);
-        if (mode != Mode::direct && mode != Mode::bidirectional) {
-            return Status::invalid_argument;
-        }
-        auto out = c.output(2, handleCells);
+    return invoke<Groups ? 1 : 2>(amx, p, [](const Context& c) {
+        const auto out = c.output(Groups ? 1 : 2, handleCells);
         if (out.empty()) {
             return Status::invalid_argument;
         }
         auto handle = decode(out);
-        const auto status = c.manager.create(c.owner, mode, handle);
+        Status status;
+        if constexpr (Groups) {
+            status = c.manager.createGroup(c.owner, handle);
+        } else {
+            const auto mode = static_cast<Mode>(c.args[1]);
+            if (mode != Mode::direct && mode != Mode::bidirectional) {
+                return Status::invalid_argument;
+            }
+            status = c.manager.create(c.owner, mode, handle);
+        }
         if (status == Status::ok) {
             encode(out, handle);
         }
@@ -135,15 +142,15 @@ cell AMX_NATIVE_CALL count(AMX* amx, const cell* p) {
         if (handle.empty() || out.empty() || overlap(handle, out)) {
             return Status::invalid_argument;
         }
-        const Index* index = nullptr;
-        const auto status = c.manager.resolve(c.owner, decode(handle), index);
+        std::size_t rows;
+        const auto status = c.manager.count(c.owner, decode(handle), rows);
         if (status != Status::ok) {
             return status;
         }
-        if (!representable(index->count())) {
+        if (!representable(rows)) {
             return Status::internal;
         }
-        out[0] = static_cast<cell>(index->count());
+        out[0] = static_cast<cell>(rows);
         return Status::ok;
     });
 }
@@ -162,6 +169,55 @@ cell AMX_NATIVE_CALL swap(AMX* amx, const cell* p) {
 [[nodiscard]] bool valid_write_mode(WriteMode mode) noexcept {
     return mode == WriteMode::upsert || mode == WriteMode::insert_only ||
            mode == WriteMode::update_only;
+}
+
+cell AMX_NATIVE_CALL group_set(AMX* amx, const cell* p) {
+    return invoke<4>(amx, p, [](const Context& c) {
+        const auto handle = c.handle();
+        const auto mode = static_cast<WriteMode>(c.args[4]);
+        if (handle.empty() || !valid_write_mode(mode)) {
+            return Status::invalid_argument;
+        }
+        return c.manager.groupSet(c.owner, decode(handle), c.args[2], c.args[3], mode);
+    });
+}
+
+cell AMX_NATIVE_CALL group_get_key(AMX* amx, const cell* p) {
+    return invoke<3>(amx, p, [](const Context& c) {
+        const auto handle = c.handle();
+        const auto out = c.output(3);
+        if (handle.empty() || out.empty() || overlap(handle, out)) {
+            return Status::invalid_argument;
+        }
+        return c.manager.groupGetKey(c.owner, decode(handle), c.args[2], out[0]);
+    });
+}
+
+cell AMX_NATIVE_CALL group_read(AMX* amx, const cell* p) {
+    return invoke<7>(amx, p, [](const Context& c) {
+        if (c.args[3] < 0 || c.args[5] < 0) {
+            return Status::invalid_argument;
+        }
+        const auto page = std::min(static_cast<std::size_t>(c.args[5]), c.manager.limits().batchRows);
+        const auto handle = c.handle();
+        const auto members = c.output(4, page);
+        const auto written = c.output(6);
+        const auto total = c.output(7);
+        if (handle.empty() || members.size() != page || written.empty() || total.empty() ||
+            overlap(handle, members) || overlap(handle, written) || overlap(handle, total) ||
+            overlap(members, written) || overlap(members, total) || overlap(written, total)) {
+            return Status::invalid_argument;
+        }
+        std::size_t writtenRows, totalRows;
+        const auto status = c.manager.groupRead(c.owner, decode(handle), c.args[2],
+            static_cast<std::size_t>(c.args[3]), members, writtenRows, totalRows);
+        if (status == Status::ok) {
+            // Manager limits bound both counts to the signed Pawn cell range.
+            written[0] = static_cast<cell>(writtenRows);
+            total[0] = static_cast<cell>(totalRows);
+        }
+        return status;
+    });
 }
 
 cell AMX_NATIVE_CALL set(AMX* amx, const cell* p) {
@@ -334,26 +390,36 @@ cell AMX_NATIVE_CALL stats(AMX* amx, const cell* p) {
             return Status::capacity;
         }
         const auto handle = c.handle();
-        const auto out = c.output(2, statsCells);
-        if (handle.empty() || out.empty() || overlap(handle, out)) {
+        if (handle.empty()) {
             return Status::invalid_argument;
         }
-        const Index* index = nullptr;
-        const auto status = c.manager.resolve(c.owner, decode(handle), index);
+        RegistryStats data;
+        const auto status = c.manager.stats(c.owner, decode(handle), data);
         if (status != Status::ok) {
             return status;
         }
-        const auto data = index->stats();
-        if (!representable(index->count()) || !representable(data.forwardSlots) ||
-            !representable(data.reverseSlots)) {
+        const bool groups = data.kind == RegistryKind::groups;
+        const auto fields = groups ? groupStatsCells : statsCells;
+        if (static_cast<std::size_t>(c.args[3]) < fields) {
+            return Status::capacity;
+        }
+        const auto out = c.output(2, fields);
+        if (out.empty() || overlap(handle, out)) {
+            return Status::invalid_argument;
+        }
+        if (!representable(data.count) || !representable(data.firstSlots) ||
+            !representable(data.secondSlots) || !representable(data.groupCount)) {
             return Status::internal;
         }
-        out[0] = 1;
-        out[1] = static_cast<cell>(index->mode());
-        out[2] = static_cast<cell>(index->count());
-        out[3] = static_cast<cell>(data.forwardSlots);
-        out[4] = static_cast<cell>(data.reverseSlots);
-        write_words(out.subspan(5), data.requestedBytes);
+        out[0] = groups ? 2 : 1;
+        out[1] = static_cast<cell>(data.kind);
+        out[2] = static_cast<cell>(data.count);
+        out[3] = static_cast<cell>(data.firstSlots);
+        out[4] = static_cast<cell>(data.secondSlots);
+        write_words(out.subspan(5, 2), data.requestedBytes);
+        if (groups) {
+            out[7] = static_cast<cell>(data.groupCount);
+        }
         return Status::ok;
     });
 }
@@ -372,7 +438,7 @@ cell AMX_NATIVE_CALL version(AMX* amx, const cell* p) {
 }
 
 constexpr AMX_NATIVE_INFO natives[] = {
-    {"idx_create", create},
+    {"idx_create", create<false>},
     {"idx_destroy", handle_op<&Manager::destroy>},
     {"idx_clear", handle_op<&Manager::clear>},
     {"idx_reserve", reserve},
@@ -392,6 +458,10 @@ constexpr AMX_NATIVE_INFO natives[] = {
     {"idx_remove_many", mutate_many<false>},
     {"idx_get_stats", stats},
     {"idx_get_version", version},
+    {"idx_group_create", create<true>},
+    {"idx_group_set", group_set},
+    {"idx_group_get_key", group_get_key},
+    {"idx_group_read", group_read},
     {nullptr, nullptr}
 };
 

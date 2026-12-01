@@ -1,0 +1,19 @@
+{
+  "binary_sha256": "d19c9bc10638953170f15ad323fa1f0725573bcb6cbf66806c6b7cd36e5419bb",
+  "csv_sha256": "10c2012035809941acfc7f1cfdebb97284cfa6bcce0ef1e64bcd98c8909f8536",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "toolchain": "MSVC 19.52, Win32 /O2 /MD /DNDEBUG, Windows CPU 11",
+  "rows": [
+    1000,
+    10000,
+    100000
+  ],
+  "seeds": [
+    2026,
+    2027,
+    2028
+  ],
+  "cases": 108,
+  "raw_observations": 540,
+  "notes": "Dedicated processes. The qualification servers remained active on the same host."
+}

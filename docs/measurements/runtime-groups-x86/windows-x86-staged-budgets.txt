@@ -1,0 +1,3 @@
+PASS stage pairs=1048576 each peak_requested_bytes=75563392 after_destroy_requested_bytes=37749064
+PASS group_stage shape=hot active=1048576 staged=1048576 swapped=1 peak_requested_bytes=76546712 budget_rejections=0
+PASS group_stage shape=singletons active=1048576 staged=786432 swapped=0 peak_requested_bytes=121635200 budget_rejections=1

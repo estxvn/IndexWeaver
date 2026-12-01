@@ -111,7 +111,7 @@ void bounds() {
 }
 
 void boundary_dispatch() {
-    REQUIRE(native_count() == 20);
+    REQUIRE(native_count() == 24);
     FailingResource upstream;
     Manager manager({}, &upstream);
     Bridge bridge(manager);
@@ -207,10 +207,147 @@ void boundary_dispatch() {
     REQUIRE(first.cells[24] == 1);
 }
 
+void group_dispatch() {
+    FailingResource upstream;
+    omp_index::Limits limits;
+    limits.batchRows = 2;
+    Manager manager(limits, &upstream);
+    Bridge bridge(manager);
+    TestAmx first, second;
+    REQUIRE(manager.attach(&first.amx) == Status::ok);
+    REQUIRE(manager.attach(&second.amx) == Status::ok);
+
+    constexpr auto group = at(0);
+    constexpr auto stage = at(3);
+    constexpr auto pair = at(6);
+    constexpr auto key = at(9);
+    constexpr auto members = at(12);
+    constexpr auto written = at(20);
+    constexpr auto total = at(21);
+    constexpr auto stats = at(22);
+    constexpr auto low = std::numeric_limits<cell>::min();
+    constexpr auto high = std::numeric_limits<cell>::max();
+
+    REQUIRE(first.call("idx_group_create", {at(30)}) == Status::invalid_argument);
+    upstream.fail = true;
+    REQUIRE(first.call("idx_group_create", {group}) == Status::allocation);
+    REQUIRE(first.cells[0] == 0 && first.cells[1] == 0 && first.cells[2] == 0);
+    upstream.fail = false;
+    REQUIRE(first.call("idx_group_create", {group}) == Status::ok);
+    const std::array<cell, 3> token{first.cells[0], first.cells[1], first.cells[2]};
+    REQUIRE(first.call("idx_group_create", {group}) == Status::conflict);
+    REQUIRE(first.call("idx_create", {0, group}) == Status::conflict);
+    REQUIRE(first.call("idx_create", {2, pair}) == Status::invalid_argument);
+    REQUIRE(first.call("idx_create", {1, pair}) == Status::ok);
+    REQUIRE(first.call("idx_group_create", {pair}) == Status::conflict);
+    REQUIRE(first.call("idx_group_create", {stage}) == Status::ok);
+
+    std::copy(token.begin(), token.end(), second.cells.begin());
+    std::fill(second.cells.begin() + 12, second.cells.begin() + 22, 41);
+    REQUIRE(second.call("idx_group_create", {group}) == Status::wrong_owner);
+    REQUIRE(second.call("idx_group_set", {group, low, high, 0}) == Status::wrong_owner);
+    REQUIRE(second.call("idx_remove", {group, low}) == Status::wrong_owner);
+    REQUIRE(second.call("idx_group_read", {group, low, 0, members, 2, written, total}) == Status::wrong_owner);
+    REQUIRE(second.cells[12] == 41 && second.cells[13] == 41 && second.cells[20] == 41 && second.cells[21] == 41);
+
+    upstream.fail = true;
+    REQUIRE(first.call("idx_group_set", {group, high, low, 0}) == Status::allocation);
+    REQUIRE(first.call("idx_count", {group, key}) == Status::ok && first.cells[9] == 0);
+    upstream.fail = false;
+    REQUIRE(first.call("idx_group_set", {group, high, low, 3}) == Status::invalid_argument);
+    REQUIRE(first.call("idx_group_set", {group, high, low, 2}) == Status::not_found);
+    REQUIRE(first.call("idx_group_set", {group, high, low, 1}) == Status::ok);
+    REQUIRE(first.call("idx_group_set", {group, high, low, 1}) == Status::duplicate_id);
+    REQUIRE(first.call("idx_group_set", {group, high, low, 2}) == Status::ok);
+    REQUIRE(first.call("idx_group_set", {group, low, low, 0}) == Status::ok);
+    REQUIRE(first.call("idx_group_set", {group, -2, low, 0}) == Status::ok);
+    REQUIRE(first.call("idx_group_get_key", {group, high, key}) == Status::ok && first.cells[9] == low);
+    REQUIRE(first.call("idx_group_get_key", {group, 13, key}) == Status::not_found && first.cells[9] == low);
+    REQUIRE(first.call("idx_group_get_key", {group, high, at(1)}) == Status::invalid_argument);
+
+    first.cells[12] = first.cells[13] = first.cells[14] = first.cells[20] = first.cells[21] = 41;
+    REQUIRE(first.call("idx_group_read", {group, low, -1, members, 2, written, total}) == Status::invalid_argument);
+    REQUIRE(first.call("idx_group_read", {group, low, 0, members, -1, written, total}) == Status::invalid_argument);
+    REQUIRE(first.call("idx_group_read", {group, low, 0, at(31), 2, written, total}) == Status::invalid_argument);
+    REQUIRE(first.call("idx_group_read", {group, low, 0, at(TestAmx::stack + 1), 2, written, total}) == Status::invalid_argument);
+    REQUIRE(first.call("idx_group_read", {group, low, 0, members, 2, members, total}) == Status::invalid_argument);
+    REQUIRE(first.call("idx_group_read", {group, low, 0, members, 2, written, written}) == Status::invalid_argument);
+    REQUIRE(first.call("idx_group_read", {group, low, 0, group, 2, written, total}) == Status::invalid_argument);
+    REQUIRE(first.call("idx_group_read", {group, low, 0, members, 2, at(1), total}) == Status::invalid_argument);
+    REQUIRE(first.cells[12] == 41 && first.cells[13] == 41 && first.cells[20] == 41 && first.cells[21] == 41);
+
+    REQUIRE(first.call("idx_group_read", {group, low, 0, -1, 0, written, total}) == Status::ok);
+    REQUIRE(first.cells[20] == 0 && first.cells[21] == 3);
+    REQUIRE(first.call("idx_group_read", {group, high, 0, members, 2, written, total}) == Status::ok);
+    REQUIRE(first.cells[20] == 0 && first.cells[21] == 0 && first.cells[12] == 41);
+    REQUIRE(first.call("idx_group_read", {group, low, high, members, 2, written, total}) == Status::ok);
+    REQUIRE(first.cells[20] == 0 && first.cells[21] == 3 && first.cells[12] == 41);
+    REQUIRE(first.call("idx_group_read", {group, low, 0, members, high, written, total}) == Status::ok);
+    REQUIRE(first.cells[20] == 2 && first.cells[21] == 3 && first.cells[14] == 41);
+    std::array<cell, 3> page{first.cells[12], first.cells[13], 0};
+    REQUIRE(first.call("idx_group_read", {group, low, 2, members, 2, written, total}) == Status::ok);
+    REQUIRE(first.cells[20] == 1 && first.cells[21] == 3 && first.cells[13] == page[1]);
+    page[2] = first.cells[12];
+    std::sort(page.begin(), page.end());
+    REQUIRE((page == std::array<cell, 3>{low, -2, high}));
+
+    REQUIRE(first.call("idx_group_set", {group, high, high, 2}) == Status::ok);
+    REQUIRE(first.call("idx_group_get_key", {group, high, key}) == Status::ok && first.cells[9] == high);
+    REQUIRE(first.call("idx_remove", {group, low}) == Status::ok);
+    REQUIRE(first.call("idx_group_get_key", {group, low, key}) == Status::not_found && first.cells[9] == high);
+    REQUIRE(first.call("idx_group_read", {group, low, 0, members, 2, written, total}) == Status::ok);
+    REQUIRE(first.cells[12] == -2 && first.cells[20] == 1 && first.cells[21] == 1);
+    REQUIRE(first.call("idx_remove", {group, low}) == Status::not_found);
+    REQUIRE(first.call("idx_shrink", {group}) == Status::ok);
+    REQUIRE(first.call("idx_count", {group, key}) == Status::ok && first.cells[9] == 2);
+
+    std::fill_n(first.cells.begin() + 22, 9, 41);
+    REQUIRE(first.call("idx_get_stats", {group, stats, 7}) == Status::capacity);
+    REQUIRE(std::all_of(first.cells.begin() + 22, first.cells.begin() + 31, [](auto v) { return v == 41; }));
+    REQUIRE(first.call("idx_get_stats", {group, at(25), 8}) == Status::invalid_argument);
+    REQUIRE(first.call("idx_get_stats", {group, stats, 9}) == Status::ok);
+    REQUIRE(first.cells[22] == 2 && first.cells[23] == 2 && first.cells[24] == 2);
+    REQUIRE(first.cells[25] >= 2 && first.cells[26] >= 2 && (first.cells[27] != 0 || first.cells[28] != 0));
+    REQUIRE(first.cells[29] == 2 && first.cells[30] == 41);
+    REQUIRE(first.call("idx_get_stats", {pair, stats, 8}) == Status::ok);
+    REQUIRE(first.cells[22] == 1 && first.cells[23] == 1 && first.cells[24] == 0 && first.cells[29] == 2);
+
+    REQUIRE(first.call("idx_swap", {group, pair}) == Status::mode);
+    REQUIRE(first.call("idx_get", {group, -2, key}) == Status::mode);
+    REQUIRE(first.call("idx_get_id", {group, 0, key}) == Status::mode);
+    REQUIRE(first.call("idx_set", {group, -2, 1, 0}) == Status::mode);
+    REQUIRE(first.call("idx_reserve", {group, 0}) == Status::mode);
+    REQUIRE(first.call("idx_remove_index", {group, 0}) == Status::mode);
+    REQUIRE(first.call("idx_remove_if", {group, -2, 0}) == Status::mode);
+    REQUIRE(first.call("idx_compare_exchange", {group, -2, 0, 1}) == Status::mode);
+    REQUIRE(first.call("idx_set_many", {group, 0, -1, 0, -1, 0, written, 0}) == Status::mode);
+    REQUIRE(first.call("idx_get_many", {group, 0, -1, 0, -1, 0, -1, 0}) == Status::mode);
+    REQUIRE(first.call("idx_get_ids_many", {group, 0, -1, 0, -1, 0, -1, 0}) == Status::mode);
+    REQUIRE(first.call("idx_remove_many", {group, 0, -1, 0, written}) == Status::mode);
+    REQUIRE(first.call("idx_group_set", {pair, low, low, 0}) == Status::mode);
+    REQUIRE(first.call("idx_group_get_key", {pair, low, key}) == Status::mode && first.cells[9] == 2);
+    REQUIRE(first.call("idx_group_read", {pair, low, 0, members, 2, written, total}) == Status::mode);
+    REQUIRE(first.cells[12] == -2 && first.cells[20] == 1 && first.cells[21] == 1);
+
+    REQUIRE(first.call("idx_swap", {group, stage}) == Status::ok);
+    REQUIRE(first.call("idx_count", {group, key}) == Status::ok && first.cells[9] == 0);
+    REQUIRE(first.call("idx_count", {stage, key}) == Status::ok && first.cells[9] == 2);
+    REQUIRE(first.call("idx_clear", {stage}) == Status::ok);
+    REQUIRE(first.call("idx_count", {stage, key}) == Status::ok && first.cells[9] == 0);
+    REQUIRE(first.call("idx_destroy", {group}) == Status::ok);
+    REQUIRE(std::equal(token.begin(), token.end(), first.cells.begin()));
+    REQUIRE(first.call("idx_group_read", {group, low, 0, members, 2, written, total}) == Status::invalid_handle);
+    REQUIRE(first.call("idx_create", {0, group}) == Status::ok);
+    REQUIRE(first.cells[0] == token[0] && (first.cells[1] != token[1] || first.cells[2] != token[2]));
+    std::copy(token.begin(), token.end(), first.cells.begin());
+    REQUIRE(first.call("idx_group_get_key", {group, high, key}) == Status::invalid_handle);
+}
+
 } // namespace
 
 int main() {
     bounds();
     boundary_dispatch();
+    group_dispatch();
     std::cout << "Pawn boundary tests passed\n";
 }

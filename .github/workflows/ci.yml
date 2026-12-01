@@ -77,9 +77,11 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          mkdir -p fuzz-artifacts/index fuzz-artifacts/amx
+          mkdir -p fuzz-artifacts/index fuzz-artifacts/groups fuzz-artifacts/amx
           build/omp_index_fuzz -seed=408 -max_total_time=45 -max_len=2048 \
             -artifact_prefix=fuzz-artifacts/index/ 2>&1 | tee fuzz.log
+          build/omp_index_groups_fuzz -seed=734 -max_total_time=45 -max_len=2048 \
+            -artifact_prefix=fuzz-artifacts/groups/ 2>&1 | tee groups-fuzz.log
           build/omp_index_amx_fuzz -seed=882 -max_total_time=45 -max_len=256 \
             -artifact_prefix=fuzz-artifacts/amx/ 2>&1 | tee amx-fuzz.log
       - name: Additional mixed workload under sanitizers
@@ -91,6 +93,7 @@ jobs:
           path: |
             fuzz-artifacts/
             fuzz.log
+            groups-fuzz.log
             amx-fuzz.log
             sanitizer-stress.log
             build/tests.xml
@@ -104,12 +107,15 @@ jobs:
         with:
           persist-credentials: false
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOMP_INDEX_BUILD_COMPONENT=OFF -DOMP_INDEX_BUILD_TESTS=OFF -DOMP_INDEX_BUILD_BENCHMARKS=ON
-      - run: cmake --build build --parallel 2 --target omp_index_storage_bench
+      - run: cmake --build build --parallel 2 --target omp_index_storage_bench omp_index_groups_bench
       - run: build/omp_index_storage_bench > storage-results.csv
+      - run: build/omp_index_groups_bench flat skewed 1000 2026 > group-results.csv
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: storage-benchmark-smoke
-          path: storage-results.csv
+          path: |
+            storage-results.csv
+            group-results.csv
 
   runtime:
     name: Real server ${{ matrix.platform }}

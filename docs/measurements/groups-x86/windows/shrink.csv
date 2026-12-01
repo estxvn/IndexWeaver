@@ -1,0 +1,2 @@
+rows,survivors,seed,loaded_bytes,retained_bytes,compacted_bytes,shrink_peak_bytes,shrink_ns
+100000,256,2026,3932300,3932300,7820,3940120,733700

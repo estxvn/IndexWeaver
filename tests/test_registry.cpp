@@ -285,6 +285,79 @@ void transientBudget()
     CHECK(constrained.stats().budgetRejections == 1 && constrained.stats().allocationFailures == 0);
 }
 
+void groupedLifecycleAndBudgets()
+{
+    Limits limits;
+    limits.slots = 4;
+    limits.registriesPerOwner = 3;
+    limits.pairsPerRegistry = 3;
+    limits.pairsTotal = 3;
+    limits.batchRows = 2;
+    FaultResource upstream;
+    Manager manager{limits, &upstream};
+    int owner, foreign;
+    CHECK(manager.attach(&owner) == Status::ok && manager.attach(&foreign) == Status::ok);
+    Handle groups, staging;
+    const auto pairs = open(manager, &owner);
+    CHECK(manager.createGroup(&owner, groups) == Status::ok);
+    CHECK(manager.createGroup(&owner, staging) == Status::ok);
+    CHECK(manager.create(&owner, Mode::direct, groups) == Status::conflict);
+    CHECK(manager.createGroup(&foreign, groups) == Status::wrong_owner);
+    CHECK(manager.swap(&owner, pairs, groups) == Status::mode);
+    CHECK(manager.reserve(&owner, groups, 2) == Status::mode);
+    const Index* pair = &lookup(manager, &owner, pairs);
+    CHECK(manager.resolve(&owner, groups, pair) == Status::mode && pair == &lookup(manager, &owner, pairs));
+    CHECK(manager.set(&owner, groups, 1, 5, WriteMode::upsert) == Status::mode);
+    CHECK(manager.groupSet(&owner, pairs, 1, 5, WriteMode::upsert) == Status::mode);
+
+    constexpr auto minimum = std::numeric_limits<std::int32_t>::min();
+    constexpr auto maximum = std::numeric_limits<std::int32_t>::max();
+    CHECK(manager.groupSet(&owner, groups, minimum, maximum, WriteMode::insert_only) == Status::ok);
+    CHECK(manager.groupSet(&owner, groups, maximum, maximum, WriteMode::insert_only) == Status::ok);
+    CHECK(manager.set(&owner, pairs, 7, 4, WriteMode::upsert) == Status::ok);
+    CHECK(manager.groupSet(&owner, staging, -5, minimum, WriteMode::upsert) == Status::capacity);
+    CHECK(manager.groupSet(&owner, groups, minimum, minimum, WriteMode::update_only) == Status::ok);
+    CHECK(manager.stats().pairs == 3);
+
+    std::array<std::int32_t, 3> page{10, 20, 30};
+    std::size_t written = 77;
+    std::size_t total = 88;
+    CHECK(manager.groupRead(&owner, groups, minimum, 0, page, written, total) == Status::capacity);
+    CHECK(written == 77 && total == 88 && page[0] == 10);
+    CHECK(manager.groupRead(&foreign, groups, minimum, 0, std::span(page).first(2), written, total)
+        == Status::wrong_owner);
+    CHECK(written == 77 && total == 88 && page[0] == 10);
+    CHECK(manager.groupRead(&owner, groups, minimum, 0, std::span(page).first(2), written, total) == Status::ok);
+    CHECK(written == 1 && total == 1 && page[0] == minimum && page[1] == 20);
+    RegistryStats stats{};
+    CHECK(manager.stats(&owner, groups, stats) == Status::ok);
+    CHECK(stats.kind == RegistryKind::groups && stats.count == 2 && stats.groupCount == 2);
+
+    upstream.failAfter(0);
+    const auto before = upstream.attempts;
+    CHECK(manager.remove(&owner, groups, maximum) == Status::ok);
+    CHECK(manager.swap(&owner, groups, staging) == Status::ok);
+    std::int32_t key = 9;
+    CHECK(manager.groupGetKey(&owner, groups, minimum, key) == Status::not_found && key == 9);
+    CHECK(manager.groupGetKey(&owner, staging, minimum, key) == Status::ok && key == minimum);
+    CHECK(manager.destroy(&owner, groups) == Status::ok);
+    CHECK(upstream.attempts == before && manager.stats().pairs == 2);
+
+    upstream.allow();
+    const auto pairInReusedSlot = open(manager, &owner);
+    CHECK(pairInReusedSlot.slot == groups.slot && pairInReusedSlot.generation != groups.generation);
+    CHECK(manager.groupGetKey(&owner, groups, minimum, key) == Status::invalid_handle);
+    CHECK(manager.clear(&owner, staging) == Status::ok);
+    CHECK(manager.shrink(&owner, staging) == Status::ok);
+    CHECK(manager.count(&owner, staging, written) == Status::ok && written == 0);
+    CHECK(manager.stats(&owner, staging, stats) == Status::ok && stats.requestedBytes == 0);
+    manager.detach(&owner);
+    CHECK(manager.attach(&owner) == Status::ok);
+    CHECK(manager.count(&owner, staging, written) == Status::invalid_handle);
+    manager.close();
+    CHECK(upstream.liveBytes == 0);
+}
+
 }
 
 int main()
@@ -294,5 +367,6 @@ int main()
     ownershipAllocationFailuresAndChurn();
     quotasAndSwap();
     transientBudget();
+    groupedLifecycleAndBudgets();
     std::cout << "Registry lifecycle, allocation and quota tests passed\n";
 }

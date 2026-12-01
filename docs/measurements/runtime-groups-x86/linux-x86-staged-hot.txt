@@ -1,0 +1,1 @@
+PASS group_stage shape=hot active=1048576 staged=1048576 swapped=1 peak_requested_bytes=76546680 budget_rejections=0

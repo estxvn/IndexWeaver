@@ -1,6 +1,6 @@
 # omp-index 2.0.0 architecture and approved core API
 
-The direct and bidirectional architecture and its 20-native, six-stock core were approved for implementation. The storage choice remains open and the [one-to-many extension](omp-index-v2-groups-proposal.md) is under separate review. See the [technical audit](omp-index-v2-audit.md) and the [implementation and validation record](omp-index-v2-validation.md).
+The approved design combines the 20-native pair nucleus with four [group natives](omp-index-v2-api.md#group-natives). One registry manager owns handles, generations, resources and AMX lifetimes for every kind. The final storage choice remains open. See the [technical audit](omp-index-v2-audit.md) and the [implementation and validation record](omp-index-v2-validation.md).
 
 ## Scope and architecture
 
@@ -8,16 +8,16 @@ The direct and bidirectional architecture and its 20-native, six-stock core were
 | --- | --- | --- |
 | Direct ID to index | Include | A sparse-ID map avoids scanning Pawn arrays. Multiple IDs may refer to the same index. One table covers the contract. |
 | Bidirectional ID to index | Include | Native reverse lookup and conflict-safe updates remove the need to keep two Pawn tables in sync. A second table and atomic mutations earn their cost. |
-| 1:N relations | Separate review | Useful for ownership and membership. It adds adjacency storage, relationship limits, removal semantics, and bounded result retrieval. [1:N proposal](omp-index-v2-groups-proposal.md) |
+| 1:N relations | Include | Maps a member to one group and provides ordered-by-current-position pages of its unordered bucket. [Group architecture](omp-index-v2-groups.md) |
 | N:M relations | Defer | Dual adjacency multiplies memory and expands link, unlink, enumeration and transaction invariants. Practical workloads should determine whether both directions are needed. |
-| Secondary equality indexes | Separate review | The 1:N proposal covers an attribute with one value per indexed entity. The gamemode maintains entries when attributes change. |
+| Secondary equality indexes | Include | The group API indexes an attribute with one value per entity. The gamemode updates it when attributes change. |
 | Ordered and range indexes | Defer | Range and ordered queries require a different cost model, deterministic tie behavior, and a bounded retrieval contract. Hash maps cannot fulfill that contract efficiently. |
 | Composite keys | Defer | A future typed tuple can compare all fields for equality and use hashing for placement. Two-cell keys and tuples affect the ABI, memory and benchmark coverage. |
 | Index-set intersection, union and difference | Defer | Useful once relation or secondary indexes exist. Result limits, order and per-tick cost need a common contract. |
 | General traversal and export | Defer | Loading and hot replacement use batches plus swap. Export would add cursor lifetime, ordering and invalidation choices without an identified core use case. |
 | BIGINT and text keys | Defer | They require independent Pawn encodings and limits. Keep signed 32-bit IDs end to end. A PostgreSQL BIGINT outside the cell range needs a caller-maintained surrogate until a wider key API is qualified. |
 
-The index engine takes fixed-width integers, exposes statuses, and builds independently of the SDK and AMX. It owns one forward table and an optional inverse table. The registry manager owns handles, allocation limits, slots and owners. The Pawn adapter validates native frames and AMX spans, binds them to the calling owner, and translates exceptions. The component owns the manager and its budget, loads startup configuration, registers natives, and handles AMX events and shutdown. Configuration, allocation accounting and diagnostics fit in these modules. The initial code layout uses `src/core/`, `src/pawn/`, a component entry point, `cmake/`, `include/`, and dedicated tests, examples and benchmark directories.
+The engine takes fixed-width integers, exposes statuses, and builds independently of the SDK and AMX. Pair registries own a forward table and an optional inverse table. Group registries own a member-position map and a group map with packed buckets. The registry manager owns handles, allocation limits, slots and owners. The Pawn adapter validates native frames and AMX spans, binds them to the calling owner, and translates exceptions. The component owns the manager and its budget, loads startup configuration, registers natives, and handles AMX events and shutdown. The code layout uses `src/core/`, `src/pawn/`, a component entry point, `cmake/`, `include/`, and dedicated tests, examples and benchmark directories.
 
 The execution model is synchronous and restricted to the open.mp server thread. Engine callers must serialize access. There are no callbacks into Pawn while a native operation is in progress. Capacity changes and large clears can still take linear time. The batch limit bounds input and scratch size, while a time budget measured on real x86 servers determines safe workload guidance.
 
@@ -59,14 +59,16 @@ For batch writes, validate all modes against the **pre-operation** state. Build 
 | --- | ---: | --- |
 | Materialized slots | 1,024 | Bounds total slot metadata, including retired slots and the free list. |
 | Live registries per AMX | 128 | Isolates a script's slot consumption. |
-| Live pairs per registry | 1,048,576 | The two physical entries of a bidirectional pair count once. |
-| Live pairs across the component | 2,097,152 | Checked before publication, including transient registries created for swap. |
-| Rows per batch | 4,096 | Bounds staging and per-call crossing overhead. |
+| Live pairs or memberships per registry | 1,048,576 | One charge per bidirectional pair or group membership. |
+| Live pairs and memberships across the component | 2,097,152 | Checked before publication, including transient registries created for swap. |
+| Rows per batch or group page | 4,096 | Bounds pair staging and group page copy. |
 | Controlled requested memory | 128 MiB | Covers component-owned indexing allocations, retained capacities and transient rebuild/scratch requests. Old and new tables count while both are live. |
 
 Validate startup limits, conversions and products against representable x86 sizes and the public signed cell fields. Treat reserved-but-unused slots as memory consumption. Registry capacity planning uses the target record limit. Logical pair quotas charge active rows, and allocation budgets charge requested block sizes even when little of a block contains live data. A quota rejection returns `IDX_ERROR_CAPACITY`, and an allocator failure under budget returns `IDX_ERROR_ALLOCATION`. Track owned allocation requests rather than predicting physical memory or claiming RSS. Undercounts such as allocator metadata, OS rounding, unrelated process allocations and uninstrumented runtime objects stay outside the budget and are measured separately when possible. Keep low-cost admin diagnostics for slot highs, failures, and limits. Per-registry Pawn statistics are owner-scoped. Configuration is read at startup, and no lookup-path logging is required.
 
 ## Public API
+
+This section specifies the pair API. The [compatibility matrix](omp-index-v2-api.md) covers all 24 natives, versioned statistics and group operations.
 
 Modes are `IDX_DIRECT = 0` and `IDX_BIJECTIVE = 1`. Write modes are `IDX_UPSERT = 0`, `IDX_INSERT_ONLY = 1` and `IDX_UPDATE_ONLY = 2`. Every native returns a tagged `IDX_STATUS` cell. IDs are signed int32 including negative IDs and both extremes. All index arguments use nonnegative int32 values and belong to the caller's domain. Output cells and arrays are unchanged on failure, except for the bulk writers' documented `failed_row`. Keep the active owner context for all registry operations.
 

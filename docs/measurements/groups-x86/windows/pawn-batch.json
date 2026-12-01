@@ -1,0 +1,73 @@
+{
+  "platform": "windows-x86",
+  "host_os": "Windows-11-10.0.26300-SP0",
+  "runtime_version": "v1.6.7.3218",
+  "runtime_sha256": "db44b6cedc78e79fa4c7470ec81186ad9e880ad34529ae78fddfea70ec603223",
+  "component_sha256": "0651aec337cae0e716d87e4052e537a0864070da0eff37200ff5e49971e41fc2",
+  "pawncc_sha256": "946e229d220516734f79b90ee219bf51f3229fca021338f301fc6278d395ed10",
+  "script_sha256": "c93fc5cbcc687476a1d05dccf340f387ca873aaa44fbb6ba5653bdf09d032ea6",
+  "include_sha256": "de8685bbcd82d113aa532c65219c5ffc4617d1b8ad505f16b409005029da1edb",
+  "csv_sha256": "49861a3b3a6c2dc4665241d246498a503b0a26660dee72e30702f80216195b0c",
+  "timer": "Pawn GetTickCount, integer milliseconds",
+  "windows_process_priority": "below_normal",
+  "affinity": null,
+  "wall_seconds": 5.985,
+  "summary": {
+    "clock_control": {
+      "sample_count": 128,
+      "median_elapsed_ms": 0.0,
+      "p99_elapsed_ms": 0,
+      "max_elapsed_ms": 0,
+      "zero_samples": 128
+    },
+    "get_many_hits": {
+      "sample_count": 128,
+      "median_elapsed_ms": 0.0,
+      "p99_elapsed_ms": 1,
+      "max_elapsed_ms": 1,
+      "zero_samples": 118
+    },
+    "get_many_mixed": {
+      "sample_count": 128,
+      "median_elapsed_ms": 0.0,
+      "p99_elapsed_ms": 1,
+      "max_elapsed_ms": 1,
+      "zero_samples": 119
+    },
+    "get_ids_many": {
+      "sample_count": 128,
+      "median_elapsed_ms": 0.0,
+      "p99_elapsed_ms": 1,
+      "max_elapsed_ms": 1,
+      "zero_samples": 120
+    },
+    "set_many_remap": {
+      "sample_count": 128,
+      "median_elapsed_ms": 1.0,
+      "p99_elapsed_ms": 1,
+      "max_elapsed_ms": 2,
+      "zero_samples": 59
+    },
+    "remove_many": {
+      "sample_count": 128,
+      "median_elapsed_ms": 0.0,
+      "p99_elapsed_ms": 1,
+      "max_elapsed_ms": 1,
+      "zero_samples": 82
+    },
+    "set_many_reinsert": {
+      "sample_count": 128,
+      "median_elapsed_ms": 0.0,
+      "p99_elapsed_ms": 1,
+      "max_elapsed_ms": 1,
+      "zero_samples": 83
+    },
+    "group_read_page": {
+      "sample_count": 128,
+      "median_elapsed_ms": 0.0,
+      "p99_elapsed_ms": 0,
+      "max_elapsed_ms": 0,
+      "zero_samples": 128
+    }
+  }
+}

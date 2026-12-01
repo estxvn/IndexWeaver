@@ -1,0 +1,19 @@
+{
+  "binary_sha256": "2e2594169ae0cf7135cc589981d53f6f828ce0872472fe0d2241d0e56ac32e39",
+  "csv_sha256": "d23caf0942375a6fd2621a628a66e7d4780672f1d1a40d9f17705c16805c94a4",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "toolchain": "GCC 13.3.0 -m32 -O3 (-DNDEBUG), Docker CPU 11",
+  "rows": [
+    1000,
+    10000,
+    100000
+  ],
+  "seeds": [
+    2026,
+    2027,
+    2028
+  ],
+  "cases": 108,
+  "raw_observations": 540,
+  "notes": "Dedicated process per case. The qualification servers remained active on the same host."
+}

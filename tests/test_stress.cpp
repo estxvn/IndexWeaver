@@ -91,6 +91,56 @@ void fullSizeStage()
         << report.peakRequestedBytes << " after_destroy_requested_bytes=" << report.requestedBytes << '\n';
 }
 
+void fullSizeGroupStage(bool singletons)
+{
+    Manager manager;
+    int owner;
+    require(manager.attach(&owner) == Status::ok, "group stage owner");
+    Handle active, staging;
+    require(manager.createGroup(&owner, active) == Status::ok, "active group registry");
+    require(manager.createGroup(&owner, staging) == Status::ok, "staged group registry");
+    const auto maximum = static_cast<std::int32_t>(manager.limits().pairsPerRegistry);
+    const auto keyFor = [singletons](std::int32_t member, bool staged) {
+        if (!singletons) {
+            return staged ? -1 : 0;
+        }
+        return staged ? -member - 1 : member;
+    };
+    for (std::int32_t member = 0; member < maximum; ++member) {
+        require(manager.groupSet(&owner, active, member, keyFor(member, false), WriteMode::insert_only)
+            == Status::ok, "populate active groups");
+    }
+
+    std::int32_t loaded = 0;
+    while (loaded < maximum) {
+        const auto status = manager.groupSet(&owner, staging, loaded, keyFor(loaded, true), WriteMode::insert_only);
+        if (status == Status::capacity && singletons) {
+            std::int32_t untouched = 19;
+            require(manager.groupGetKey(&owner, staging, loaded, untouched) == Status::not_found && untouched == 19,
+                "capacity failure leaves member absent");
+            break;
+        }
+        require(status == Status::ok, "populate staged groups");
+        ++loaded;
+    }
+    const auto report = manager.stats();
+    require(report.pairs == static_cast<std::size_t>(maximum) + static_cast<std::size_t>(loaded),
+        "active and staged memberships are charged together");
+    if (loaded == maximum) {
+        require(manager.swap(&owner, active, staging) == Status::ok, "group swap");
+    }
+    std::int32_t key;
+    require(manager.groupGetKey(&owner, active, maximum - 1, key) == Status::ok
+        && key == keyFor(maximum - 1, loaded == maximum), "active registry remains complete");
+    manager.close();
+    require(manager.stats().requestedBytes == 0, "group stage cleanup");
+    std::cout << "PASS group_stage shape=" << (singletons ? "singletons" : "hot")
+        << " active=" << maximum << " staged=" << loaded
+        << " swapped=" << (loaded == maximum)
+        << " peak_requested_bytes=" << report.peakRequestedBytes
+        << " budget_rejections=" << report.budgetRejections << '\n';
+}
+
 void mixedWorkload(std::uint64_t target, std::chrono::seconds duration)
 {
     Manager manager;
@@ -176,6 +226,12 @@ int main(int argc, char** argv)
         fullSizeStage();
         return 0;
     }
+    if (argc == 3 && std::string_view(argv[1]) == "--group-stage") {
+        const auto shape = std::string_view(argv[2]);
+        require(shape == "hot" || shape == "singletons", "group stage shape must be hot or singletons");
+        fullSizeGroupStage(shape == "singletons");
+        return 0;
+    }
 
     std::uint64_t value = 450000;
     std::chrono::seconds duration{};
@@ -193,7 +249,7 @@ int main(int argc, char** argv)
             require(option == "--iterations", "unknown option");
         }
     } else {
-        require(argc == 1, "expected --iterations N, --seconds N or --stage-fixture");
+        require(argc == 1, "expected --iterations N, --seconds N, --stage-fixture or --group-stage SHAPE");
     }
     mixedWorkload(value, duration);
 }

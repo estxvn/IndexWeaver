@@ -8,8 +8,10 @@
 #include <bit>
 #include <charconv>
 #include <chrono>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <iostream>
 #include <limits>
 #include <memory_resource>
@@ -316,10 +318,33 @@ std::uint32_t number(std::string_view value) {
     return result;
 }
 
+void denseConstructorProbe(std::uint32_t allowed) {
+    std::set_terminate([] {
+        std::fputs("dense constructor terminated during allocation injection\n", stderr);
+        std::fflush(stderr);
+        std::_Exit(86);
+    });
+    TrackingMemory memory;
+    memory.allocationsBeforeFailure = allowed;
+    try {
+        const Existing<DenseMap> empty(&memory);
+        Cell value = 0;
+        require(!empty.get(0, value));
+        std::cout << "dense empty construction succeeded\n";
+    } catch (const std::bad_alloc&) {
+        std::cout << "dense allocation failure reached the caller\n";
+    }
+    require(memory.live == 0);
+}
+
 }
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 3 && std::string_view(argv[1]) == "--probe-dense-ctor") {
+            denseConstructorProbe(number(argv[2]));
+            return EXIT_SUCCESS;
+        }
         if (argc == 3 && std::string_view(argv[1]) == "--faults") {
             const Backend backend = argv[2];
             if (backend == "pmr") {

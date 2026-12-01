@@ -6,6 +6,7 @@
 #define IDX_HANDLE_CELLS    (3)
 #define IDX_VERSION_CELLS   (3)
 #define IDX_STATS_V1_CELLS  (7)
+#define IDX_GROUP_STATS_CELLS (8)
 
 #define IDX_INCLUDE_VERSION "2.0.0"
 #define IDX_VERSION_FIELD_MAJOR (0)
@@ -19,6 +20,13 @@
 #define IDX_STATS_REVERSE_SLOTS (4)
 #define IDX_STATS_BYTES_LOW     (5)
 #define IDX_STATS_BYTES_HIGH    (6)
+
+// Check IDX_STATS_LAYOUT before interpreting the mode-specific slots.
+#define IDX_GROUP_STATS_LAYOUT_ID    (2)
+#define IDX_GROUP_STATS_KIND_ID      (2)
+#define IDX_GROUP_STATS_MEMBER_SLOTS (3)
+#define IDX_GROUP_STATS_GROUP_SLOTS  (4)
+#define IDX_GROUP_STATS_GROUP_COUNT  (7)
 
 enum IDX_MODE
 {
@@ -84,6 +92,18 @@ native IDX_STATUS:idx_remove_many(const handle[IDX_HANDLE_CELLS], count,
 
 native IDX_STATUS:idx_get_stats(const handle[IDX_HANDLE_CELLS], stats[], stats_capacity);
 native IDX_STATUS:idx_get_version(version[IDX_VERSION_CELLS]);
+
+// Group registries use a signed member ID and one signed key per member.
+native IDX_STATUS:idx_group_create(handle[IDX_HANDLE_CELLS]);
+native IDX_STATUS:idx_group_set(const handle[IDX_HANDLE_CELLS], member, key,
+                               IDX_WRITE_MODE:mode = IDX_UPSERT);
+native IDX_STATUS:idx_group_get_key(const handle[IDX_HANDLE_CELLS], member, &key);
+
+// Member order is unspecified. Finish a traversal before changing a group.
+// An absent key returns zero written and total. Zero capacity queries the total.
+// The output span is bounded by capacity and the server's max_batch_rows.
+native IDX_STATUS:idx_group_read(const handle[IDX_HANDLE_CELLS], key, offset,
+                                members[], capacity, &written, &total);
 
 stock IDX_STATUS:idx_validate(const handle[IDX_HANDLE_CELLS])
 {

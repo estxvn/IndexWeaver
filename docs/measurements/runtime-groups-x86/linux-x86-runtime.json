@@ -1,0 +1,154 @@
+{
+  "status": "passed",
+  "platform": "linux-x86",
+  "runtime_version": "v1.6.7.3218",
+  "requested_seconds": 6,
+  "duplicate_uid_probe": false,
+  "rss_samples": [
+    {
+      "elapsed_seconds": 0.005,
+      "bytes": 4096
+    },
+    {
+      "elapsed_seconds": 1.006,
+      "bytes": 66560000
+    },
+    {
+      "elapsed_seconds": 2.008,
+      "bytes": 66560000
+    },
+    {
+      "elapsed_seconds": 3.009,
+      "bytes": 66560000
+    },
+    {
+      "elapsed_seconds": 4.011,
+      "bytes": 66560000
+    },
+    {
+      "elapsed_seconds": 5.013,
+      "bytes": 66560000
+    },
+    {
+      "elapsed_seconds": 6.014,
+      "bytes": 66560000
+    },
+    {
+      "elapsed_seconds": 7.016,
+      "bytes": 66560000
+    },
+    {
+      "elapsed_seconds": 8.017,
+      "bytes": 66560000
+    },
+    {
+      "elapsed_seconds": 9.018,
+      "bytes": 66560000
+    },
+    {
+      "elapsed_seconds": 10.02,
+      "bytes": 66560000
+    },
+    {
+      "elapsed_seconds": 11.022,
+      "bytes": 66560000
+    },
+    {
+      "elapsed_seconds": 12.024,
+      "bytes": 66560000
+    },
+    {
+      "elapsed_seconds": 13.026,
+      "bytes": 66596864
+    },
+    {
+      "elapsed_seconds": 14.029,
+      "bytes": 66596864
+    },
+    {
+      "elapsed_seconds": 15.032,
+      "bytes": 66596864
+    },
+    {
+      "elapsed_seconds": 16.035,
+      "bytes": 66596864
+    },
+    {
+      "elapsed_seconds": 17.038,
+      "bytes": 66596864
+    },
+    {
+      "elapsed_seconds": 18.04,
+      "bytes": 66596864
+    },
+    {
+      "elapsed_seconds": 19.041,
+      "bytes": 66596864
+    },
+    {
+      "elapsed_seconds": 20.044,
+      "bytes": 66596864
+    },
+    {
+      "elapsed_seconds": 21.047,
+      "bytes": 66596864
+    },
+    {
+      "elapsed_seconds": 22.05,
+      "bytes": 66596864
+    },
+    {
+      "elapsed_seconds": 23.052,
+      "bytes": 66596864
+    },
+    {
+      "elapsed_seconds": 24.054,
+      "bytes": 66596864
+    },
+    {
+      "elapsed_seconds": 25.057,
+      "bytes": 66600960
+    },
+    {
+      "elapsed_seconds": 26.06,
+      "bytes": 66600960
+    },
+    {
+      "elapsed_seconds": 27.062,
+      "bytes": 66600960
+    },
+    {
+      "elapsed_seconds": 28.066,
+      "bytes": 66600960
+    },
+    {
+      "elapsed_seconds": 29.068,
+      "bytes": 66600960
+    },
+    {
+      "elapsed_seconds": 30.07,
+      "bytes": 66600960
+    }
+  ],
+  "runtime_sha256": "0f7bfe70bb68ea780fe24a910b69412046e53d10feb65a9d4a9de8ff1f7f1329",
+  "component_sha256": "3d6bc46041213c8eb1fc22bd31b96183f1f24c583c82339db9b966db3febe096",
+  "pawncc_sha256": "b494957cd3be69e63a7c9e34e88370934d3ab090c71786177b086594c19c9cd9",
+  "rss_log": "linux-x86-runtime-rss.jsonl",
+  "elapsed_seconds": 30.588,
+  "server_exit_code": 0,
+  "markers": {
+    "idx-runtime: gamemode passed": 3,
+    "idx-runtime: group associations passed": 3,
+    "idx-runtime: gamemode exit": 3,
+    "idx-runtime: survivor load": 2,
+    "idx-runtime: survivor unload": 2,
+    "idx-runtime: survivor reset 1": 1,
+    "idx-runtime: survivor reset 2": 1,
+    "idx-runtime: filterscript reload passed": 1,
+    "idx-runtime: complete": 1
+  },
+  "workload": {
+    "elapsed_seconds": 6,
+    "operations": 28320
+  }
+}

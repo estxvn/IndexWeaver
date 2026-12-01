@@ -142,6 +142,7 @@ def run_server(server, args, result):
 def verify_log(output, args, result):
     expected = {
         "idx-runtime: gamemode passed": 3,
+        "idx-runtime: group associations passed": 3,
         "idx-runtime: gamemode exit": 3,
         "idx-runtime: survivor load": 2,
         "idx-runtime: survivor unload": 2,

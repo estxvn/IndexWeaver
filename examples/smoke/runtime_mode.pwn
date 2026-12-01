@@ -9,6 +9,8 @@
 
 new g_Mode[IDX_HANDLE_CELLS];
 new g_Survivor[IDX_HANDLE_CELLS];
+new g_Groups[IDX_HANDLE_CELLS];
+new g_SurvivorGroups[IDX_HANDLE_CELLS];
 
 main() {}
 
@@ -104,10 +106,81 @@ stock RunIndexCases()
     return 1;
 }
 
+stock RunGroupCases()
+{
+    new min_cell = -2147483647 - 1, max_cell = 2147483647;
+    REQUIRE(idx_group_create(g_Groups) == IDX_OK);
+    REQUIRE(idx_group_create(g_Groups) == IDX_ERROR_CONFLICT);
+    REQUIRE(idx_reserve(g_Groups, 0) == IDX_ERROR_MODE);
+    REQUIRE(idx_group_set(g_Groups, min_cell, -401, IDX_UPDATE_ONLY) == IDX_ERROR_NOT_FOUND);
+    REQUIRE(idx_group_set(g_Groups, min_cell, -401, IDX_INSERT_ONLY) == IDX_OK);
+    REQUIRE(idx_group_set(g_Groups, min_cell, -401, IDX_INSERT_ONLY) == IDX_ERROR_DUPLICATE_ID);
+    REQUIRE(idx_group_set(g_Groups, max_cell, -401) == IDX_OK);
+
+    new key = 41, page[2] = {413, 414}, written = 42, total = 43;
+    REQUIRE(idx_group_get_key(g_Groups, 0, key) == IDX_ERROR_NOT_FOUND && key == 41);
+    REQUIRE(idx_group_get_key(g_Groups, min_cell, key) == IDX_OK && key == -401);
+    REQUIRE(idx_group_read(g_Groups, -401, -1, page, sizeof page, written, total) == IDX_ERROR_INVALID_ARGUMENT);
+    REQUIRE(idx_group_read(g_Groups, -401, 0, page, -1, written, total) == IDX_ERROR_INVALID_ARGUMENT);
+    REQUIRE(idx_group_read(g_Groups, -401, 0, page, sizeof page, written, written) == IDX_ERROR_INVALID_ARGUMENT);
+    REQUIRE(idx_group_read(g_Groups, -401, 0, page, sizeof page, page[0], total) == IDX_ERROR_INVALID_ARGUMENT);
+    REQUIRE(key == -401 && page[0] == 413 && page[1] == 414 && written == 42 && total == 43);
+    REQUIRE(idx_group_read(g_Groups, -402, 0, page, sizeof page, written, total) == IDX_OK);
+    REQUIRE(written == 0 && total == 0 && page[0] == 413);
+    REQUIRE(idx_group_read(g_Groups, -401, 0, page, 0, written, total) == IDX_OK);
+    REQUIRE(written == 0 && total == 2 && page[0] == 413);
+    REQUIRE(idx_group_read(g_Groups, -401, max_cell, page, sizeof page, written, total) == IDX_OK);
+    REQUIRE(written == 0 && total == 2 && page[0] == 413);
+    REQUIRE(idx_group_read(g_Groups, -401, 0, page, 1, written, total) == IDX_OK);
+    REQUIRE(written == 1 && total == 2 && page[1] == 414);
+    new first_member = page[0];
+    REQUIRE(idx_group_read(g_Groups, -401, 1, page, 1, written, total) == IDX_OK);
+    REQUIRE(written == 1 && total == 2 && page[1] == 414);
+    REQUIRE((first_member == min_cell && page[0] == max_cell) || (first_member == max_cell && page[0] == min_cell));
+
+    REQUIRE(idx_group_set(g_Groups, min_cell, min_cell, IDX_UPDATE_ONLY) == IDX_OK);
+    REQUIRE(idx_group_get_key(g_Groups, min_cell, key) == IDX_OK && key == min_cell);
+    REQUIRE(idx_group_read(g_Groups, -401, 0, page, sizeof page, written, total) == IDX_OK);
+    REQUIRE(written == 1 && total == 1 && page[0] == max_cell && page[1] == 414);
+    REQUIRE(idx_remove(g_Groups, max_cell) == IDX_OK);
+    REQUIRE(idx_group_read(g_Groups, -401, 0, page, sizeof page, written, total) == IDX_OK);
+    REQUIRE(written == 0 && total == 0);
+
+    new stats[IDX_GROUP_STATS_CELLS];
+    stats[IDX_STATS_LAYOUT] = 308;
+    REQUIRE(idx_get_stats(g_Groups, stats, IDX_STATS_V1_CELLS) == IDX_ERROR_CAPACITY);
+    REQUIRE(stats[IDX_STATS_LAYOUT] == 308);
+    REQUIRE(idx_get_stats(g_Groups, stats, sizeof stats) == IDX_OK);
+    REQUIRE(stats[IDX_STATS_LAYOUT] == IDX_GROUP_STATS_LAYOUT_ID && stats[IDX_STATS_MODE] == IDX_GROUP_STATS_KIND_ID);
+    REQUIRE(stats[IDX_STATS_COUNT] == 1 && stats[IDX_GROUP_STATS_GROUP_COUNT] == 1);
+    REQUIRE(stats[IDX_GROUP_STATS_MEMBER_SLOTS] >= 1 && stats[IDX_GROUP_STATS_GROUP_SLOTS] >= 1);
+    REQUIRE(idx_get(g_Groups, min_cell, key) == IDX_ERROR_MODE);
+    REQUIRE(idx_group_get_key(g_Mode, -37, key) == IDX_ERROR_MODE);
+    REQUIRE(idx_swap(g_Groups, g_Mode) == IDX_ERROR_MODE);
+
+    new staging[IDX_HANDLE_CELLS];
+    REQUIRE(idx_group_create(staging) == IDX_OK);
+    REQUIRE(idx_group_set(staging, -801, -903) == IDX_OK);
+    REQUIRE(idx_swap(g_Groups, staging) == IDX_OK);
+    REQUIRE(idx_group_get_key(g_Groups, -801, key) == IDX_OK && key == -903);
+    REQUIRE(idx_group_get_key(staging, min_cell, key) == IDX_OK && key == min_cell);
+    REQUIRE(idx_clear(staging) == IDX_OK && idx_shrink(staging) == IDX_OK);
+    REQUIRE(idx_count(staging, total) == IDX_OK && total == 0);
+    new slot = staging[0], generation_low = staging[1], generation_high = staging[2];
+    REQUIRE(idx_destroy(staging) == IDX_OK);
+    REQUIRE(staging[0] == slot && staging[1] == generation_low && staging[2] == generation_high);
+    REQUIRE(idx_group_get_key(staging, min_cell, key) == IDX_ERROR_INVALID_HANDLE);
+    REQUIRE(idx_group_create(staging) == IDX_OK);
+    REQUIRE(staging[0] == slot && (staging[1] != generation_low || staging[2] != generation_high));
+    REQUIRE(idx_destroy(staging) == IDX_OK);
+    print("idx-runtime: group associations passed");
+    return 1;
+}
+
 forward OnGameModeInit();
 public OnGameModeInit()
 {
-    REQUIRE(RunIndexCases());
+    REQUIRE(RunIndexCases() && RunGroupCases());
     print("idx-runtime: gamemode passed");
     REQUIRE(SetTimer("IndexFixtureStep", 120, false));
     return 1;
@@ -118,6 +191,9 @@ public OnGameModeExit()
 {
     new IDX_STATUS:status = idx_validate(g_Mode);
     REQUIRE(status == IDX_OK || status == IDX_ERROR_INTERNAL);
+    new key;
+    status = idx_group_get_key(g_Groups, -801, key);
+    REQUIRE((status == IDX_OK && key == -903) || status == IDX_ERROR_INTERNAL);
     print("idx-runtime: gamemode exit");
     return 1;
 }
@@ -131,10 +207,21 @@ public IndexReceiveSurvivor(slot, low, high)
     return idx_validate(g_Survivor) == IDX_ERROR_WRONG_OWNER;
 }
 
+forward IndexReceiveSurvivorGroup(slot, low, high);
+public IndexReceiveSurvivorGroup(slot, low, high)
+{
+    g_SurvivorGroups[0] = slot;
+    g_SurvivorGroups[1] = low;
+    g_SurvivorGroups[2] = high;
+    new key = 67;
+    return idx_group_get_key(g_SurvivorGroups, -777, key) == IDX_ERROR_WRONG_OWNER && key == 67;
+}
+
 forward IndexFixtureStep();
 public IndexFixtureStep()
 {
-    new cycle = CallRemoteFunction("IndexSurvivorCycle", "iii", g_Mode[0], g_Mode[1], g_Mode[2]);
+    new cycle = CallRemoteFunction("IndexSurvivorCycle", "iiiiii", g_Mode[0], g_Mode[1], g_Mode[2],
+                                   g_Groups[0], g_Groups[1], g_Groups[2]);
     REQUIRE(cycle > 0 && cycle <= IDX_RUNTIME_CYCLES);
     if (cycle < IDX_RUNTIME_CYCLES)
     {
@@ -143,22 +230,28 @@ public IndexFixtureStep()
     }
 
     REQUIRE(CallRemoteFunction("IndexSurvivorShare", "") == 1);
-    new stale[IDX_HANDLE_CELLS];
+    REQUIRE(CallRemoteFunction("IndexSurvivorShareGroup", "") == 1);
+    new stale[IDX_HANDLE_CELLS], stale_groups[IDX_HANDLE_CELLS];
     for (new i = 0; i < IDX_HANDLE_CELLS; ++i)
     {
         stale[i] = g_Survivor[i];
+        stale_groups[i] = g_SurvivorGroups[i];
     }
     SendRconCommand("reloadfs runtime_survivor");
     REQUIRE(idx_validate(stale) == IDX_ERROR_INVALID_HANDLE);
+    REQUIRE(idx_validate(stale_groups) == IDX_ERROR_INVALID_HANDLE);
     REQUIRE(CallRemoteFunction("IndexSurvivorShare", "") == 1);
+    REQUIRE(CallRemoteFunction("IndexSurvivorShareGroup", "") == 1);
     REQUIRE(idx_validate(g_Survivor) == IDX_ERROR_WRONG_OWNER);
     REQUIRE(g_Survivor[0] == stale[0] && (g_Survivor[1] != stale[1] || g_Survivor[2] != stale[2]));
+    REQUIRE(g_SurvivorGroups[0] == stale_groups[0] && (g_SurvivorGroups[1] != stale_groups[1] || g_SurvivorGroups[2] != stale_groups[2]));
     print("idx-runtime: filterscript reload passed");
     return IndexFinish();
 }
 
 #if IDX_RUNTIME_SECONDS > 0
-new g_Soak[IDX_HANDLE_CELLS], g_Start, g_Operations, g_NextSample = 60000;
+new g_Soak[IDX_HANDLE_CELLS], g_SoakGroups[IDX_HANDLE_CELLS];
+new g_Start, g_Operations, g_NextSample = 60000;
 forward IndexFixtureSoak();
 public IndexFixtureSoak()
 {
@@ -181,7 +274,18 @@ public IndexFixtureSoak()
         REQUIRE(idx_remove_many(g_Soak, 4, ids, sizeof ids, failed) == IDX_OK);
         REQUIRE(idx_destroy(g_Soak) == IDX_OK);
         REQUIRE(idx_validate(g_Soak) == IDX_ERROR_INVALID_HANDLE);
-        g_Operations += 7;
+
+        new members[2], written, total;
+        REQUIRE(idx_group_create(g_SoakGroups) == IDX_OK);
+        REQUIRE(idx_group_set(g_SoakGroups, -1, -50) == IDX_OK);
+        REQUIRE(idx_group_set(g_SoakGroups, 1, -50) == IDX_OK);
+        REQUIRE(idx_group_set(g_SoakGroups, -1, -51, IDX_UPDATE_ONLY) == IDX_OK);
+        REQUIRE(idx_group_read(g_SoakGroups, -50, 0, members, sizeof members, written, total) == IDX_OK);
+        REQUIRE(written == 1 && total == 1 && members[0] == 1);
+        REQUIRE(idx_remove(g_SoakGroups, 1) == IDX_OK);
+        REQUIRE(idx_destroy(g_SoakGroups) == IDX_OK);
+        REQUIRE(idx_validate(g_SoakGroups) == IDX_ERROR_INVALID_HANDLE);
+        g_Operations += 15;
     }
     if (elapsed >= g_NextSample)
     {

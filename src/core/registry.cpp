@@ -1,4 +1,5 @@
 #include "registry.hpp"
+#include "groups.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -164,13 +165,18 @@ ManagerStats Manager::stats() const noexcept
         budget_.live, budget_.peak, budget_.rejections, budget_.failures};
 }
 
+std::size_t Manager::Slot::count() const noexcept
+{
+    return kind == RegistryKind::groups ? group()->count() : pair()->count();
+}
+
 Manager::Slot* Manager::find(Handle handle) const noexcept
 {
     if (handle.slot == 0 || handle.slot > slotCount_ || handle.generation == 0) {
         return nullptr;
     }
     auto& slot = slots_[handle.slot - 1];
-    return slot.index && slot.generation == handle.generation ? &slot : nullptr;
+    return slot.payload && slot.generation == handle.generation ? &slot : nullptr;
 }
 
 Status Manager::findOwned(OwnerId amx, Handle handle, Slot*& out) const noexcept
@@ -193,10 +199,42 @@ Status Manager::resolve(OwnerId amx, Handle handle, const Index*& out) const noe
 {
     Slot* slot;
     const auto status = findOwned(amx, handle, slot);
+    if (status != Status::ok) {
+        return status;
+    }
+    if (slot->kind == RegistryKind::groups) {
+        return Status::mode;
+    }
+    out = slot->pair();
+    return Status::ok;
+}
+
+Status Manager::count(OwnerId amx, Handle handle, std::size_t& out) const noexcept
+{
+    Slot* slot;
+    const auto status = findOwned(amx, handle, slot);
     if (status == Status::ok) {
-        out = slot->index;
+        out = slot->count();
     }
     return status;
+}
+
+Status Manager::stats(OwnerId amx, Handle handle, RegistryStats& out) const noexcept
+{
+    Slot* slot;
+    const auto status = findOwned(amx, handle, slot);
+    if (status != Status::ok) {
+        return status;
+    }
+    if (slot->kind == RegistryKind::groups) {
+        const auto data = slot->group()->stats();
+        out = {slot->kind, slot->count(), data.memberSlots, data.groupSlots,
+            data.requestedBytes, data.groupCount};
+    } else {
+        const auto data = slot->pair()->stats();
+        out = {slot->kind, slot->count(), data.forwardSlots, data.reverseSlots, data.requestedBytes, 0};
+    }
+    return Status::ok;
 }
 
 void Manager::growSlots()
@@ -218,11 +256,9 @@ void Manager::growSlots()
     slotCapacity_ = capacity;
 }
 
-Status Manager::create(OwnerId amx, Mode mode, Handle& inOut) noexcept
+template<class Payload, class... Args>
+Status Manager::createOne(OwnerId amx, RegistryKind kind, Handle& inOut, Args... args) noexcept
 {
-    if (mode != Mode::direct && mode != Mode::bidirectional) {
-        return Status::invalid_argument;
-    }
     auto* owner = *ownerLink(amx);
     if (!owner || closed_) {
         return Status::internal;
@@ -234,27 +270,24 @@ Status Manager::create(OwnerId amx, Mode mode, Handle& inOut) noexcept
         return Status::capacity;
     }
 
-    Index* index = nullptr;
+    Payload* payload = nullptr;
+    const auto rollback = [&](Status status) noexcept {
+        if (payload) {
+            budget_.deallocate(payload, sizeof(Payload), alignof(Payload));
+        }
+        return status;
+    };
     try {
-        index = static_cast<Index*>(budget_.allocate(sizeof(Index), alignof(Index)));
+        payload = static_cast<Payload*>(budget_.allocate(sizeof(Payload), alignof(Payload)));
         if (freeHead_ == 0 && slotCount_ == slotCapacity_) {
             growSlots();
         }
     } catch (const CapacityError&) {
-        if (index) {
-            budget_.deallocate(index, sizeof(Index), alignof(Index));
-        }
-        return Status::capacity;
+        return rollback(Status::capacity);
     } catch (const std::bad_alloc&) {
-        if (index) {
-            budget_.deallocate(index, sizeof(Index), alignof(Index));
-        }
-        return Status::allocation;
+        return rollback(Status::allocation);
     } catch (...) {
-        if (index) {
-            budget_.deallocate(index, sizeof(Index), alignof(Index));
-        }
-        return Status::internal;
+        return rollback(Status::internal);
     }
 
     std::uint32_t id;
@@ -267,7 +300,8 @@ Status Manager::create(OwnerId amx, Mode mode, Handle& inOut) noexcept
 
     auto& slot = slots_[id - 1];
     slot.owner = owner;
-    slot.index = std::construct_at(index, mode, &budget_, hashSeed_ ^ id);
+    slot.payload = std::construct_at(payload, args..., &budget_, hashSeed_ ^ id);
+    slot.kind = kind;
     slot.previous = 0;
     slot.next = owner->firstSlot;
     if (owner->firstSlot != 0) {
@@ -280,11 +314,25 @@ Status Manager::create(OwnerId amx, Mode mode, Handle& inOut) noexcept
     return Status::ok;
 }
 
+Status Manager::create(OwnerId amx, Mode mode, Handle& inOut) noexcept
+{
+    if (mode != Mode::direct && mode != Mode::bidirectional) {
+        return Status::invalid_argument;
+    }
+    const auto kind = mode == Mode::direct ? RegistryKind::direct : RegistryKind::bidirectional;
+    return createOne<Index>(amx, kind, inOut, mode);
+}
+
+Status Manager::createGroup(OwnerId amx, Handle& inOut) noexcept
+{
+    return createOne<GroupIndex>(amx, RegistryKind::groups, inOut);
+}
+
 void Manager::release(std::uint32_t id) noexcept
 {
     auto& slot = slots_[id - 1];
     auto* owner = slot.owner;
-    assert(owner && slot.index);
+    assert(owner && slot.payload);
     if (slot.previous == 0) {
         owner->firstSlot = slot.next;
     } else {
@@ -294,10 +342,17 @@ void Manager::release(std::uint32_t id) noexcept
         slots_[slot.next - 1].previous = slot.previous;
     }
 
-    pairCount_ -= slot.index->count();
-    std::destroy_at(slot.index);
-    budget_.deallocate(slot.index, sizeof(Index), alignof(Index));
-    slot.index = nullptr;
+    pairCount_ -= slot.count();
+    const auto freePayload = [&]<class Payload>(Payload* payload) noexcept {
+        std::destroy_at(payload);
+        budget_.deallocate(payload, sizeof(Payload), alignof(Payload));
+    };
+    if (slot.kind == RegistryKind::groups) {
+        freePayload(slot.group());
+    } else {
+        freePayload(slot.pair());
+    }
+    slot.payload = nullptr;
     slot.owner = nullptr;
     slot.previous = 0;
     --owner->liveSlots;
@@ -323,15 +378,37 @@ Status Manager::destroy(OwnerId amx, Handle handle) noexcept
     return status;
 }
 
-std::size_t Manager::countLimit(const Index& index) const noexcept
+std::size_t Manager::countLimit(std::size_t currentCount) const noexcept
 {
-    const auto usedByOtherRegistries = pairCount_ - index.count();
+    const auto usedByOtherRegistries = pairCount_ - currentCount;
     return std::min(limits_.pairsPerRegistry, limits_.pairsTotal - usedByOtherRegistries);
+}
+
+template<class Operation>
+Status Manager::mutate(OwnerId amx, Handle handle, Operation operation) noexcept
+{
+    Slot* slot;
+    const auto resolved = findOwned(amx, handle, slot);
+    if (resolved != Status::ok) {
+        return resolved;
+    }
+
+    const auto apply = [&](auto& registry) noexcept {
+        if constexpr (requires { operation(registry); }) {
+            const auto before = registry.count();
+            const auto status = operation(registry);
+            pairCount_ = pairCount_ - before + registry.count();
+            return status;
+        } else {
+            return Status::mode;
+        }
+    };
+    return slot->kind == RegistryKind::groups ? apply(*slot->group()) : apply(*slot->pair());
 }
 
 Status Manager::clear(OwnerId amx, Handle handle) noexcept
 {
-    return mutate(amx, handle, [](Index& index) { return index.clear(); });
+    return mutate(amx, handle, [](auto& index) { return index.clear(); });
 }
 
 Status Manager::reserve(OwnerId amx, Handle handle, std::size_t capacity) noexcept
@@ -343,7 +420,7 @@ Status Manager::reserve(OwnerId amx, Handle handle, std::size_t capacity) noexce
 
 Status Manager::shrink(OwnerId amx, Handle handle) noexcept
 {
-    return mutate(amx, handle, [](Index& index) { return index.shrink(); });
+    return mutate(amx, handle, [](auto& index) { return index.shrink(); });
 }
 
 Status Manager::swap(OwnerId amx, Handle left, Handle right) noexcept
@@ -355,17 +432,23 @@ Status Manager::swap(OwnerId amx, Handle left, Handle right) noexcept
     }
     Slot* rhs;
     const auto rightStatus = findOwned(amx, right, rhs);
-    return rightStatus == Status::ok ? lhs->index->swap(*rhs->index) : rightStatus;
+    if (rightStatus != Status::ok) {
+        return rightStatus;
+    }
+    if (lhs->kind != rhs->kind) {
+        return Status::mode;
+    }
+    return lhs->kind == RegistryKind::groups ? lhs->group()->swap(*rhs->group()) : lhs->pair()->swap(*rhs->pair());
 }
 
 Status Manager::set(OwnerId amx, Handle handle, std::int32_t id, std::int32_t index, WriteMode mode) noexcept
 {
-    return mutate(amx, handle, [&](Index& record) { return record.set(id, index, mode, countLimit(record)); });
+    return mutate(amx, handle, [&](Index& record) { return record.set(id, index, mode, countLimit(record.count())); });
 }
 
 Status Manager::remove(OwnerId amx, Handle handle, std::int32_t id) noexcept
 {
-    return mutate(amx, handle, [&](Index& index) { return index.remove(id); });
+    return mutate(amx, handle, [&](auto& index) { return index.remove(id); });
 }
 
 Status Manager::removeIndex(OwnerId amx, Handle handle, std::int32_t index) noexcept
@@ -389,7 +472,7 @@ Status Manager::setMany(OwnerId amx, Handle handle, std::span<const std::int32_t
 {
     return mutate(amx, handle, [&](Index& index) {
         return ids.size() <= limits_.batchRows && indices.size() <= limits_.batchRows
-            ? index.setMany(ids, indices, mode, failedRow, countLimit(index)) : Status::capacity;
+            ? index.setMany(ids, indices, mode, failedRow, countLimit(index.count())) : Status::capacity;
     });
 }
 
@@ -399,6 +482,41 @@ Status Manager::removeMany(OwnerId amx, Handle handle, std::span<const std::int3
     return mutate(amx, handle, [&](Index& index) {
         return ids.size() <= limits_.batchRows ? index.removeMany(ids, failedRow) : Status::capacity;
     });
+}
+
+Status Manager::groupSet(OwnerId amx, Handle handle, std::int32_t member,
+    std::int32_t key, WriteMode mode) noexcept
+{
+    return mutate(amx, handle, [&](GroupIndex& groups) {
+        return groups.set(member, key, mode, countLimit(groups.count()));
+    });
+}
+
+Status Manager::groupGetKey(OwnerId amx, Handle handle, std::int32_t member, std::int32_t& key) const noexcept
+{
+    Slot* slot;
+    const auto status = findOwned(amx, handle, slot);
+    if (status != Status::ok) {
+        return status;
+    }
+    return slot->kind == RegistryKind::groups ? slot->group()->getKey(member, key) : Status::mode;
+}
+
+Status Manager::groupRead(OwnerId amx, Handle handle, std::int32_t key, std::size_t offset,
+    std::span<std::int32_t> output, std::size_t& written, std::size_t& total) const noexcept
+{
+    Slot* slot;
+    const auto status = findOwned(amx, handle, slot);
+    if (status != Status::ok) {
+        return status;
+    }
+    if (slot->kind != RegistryKind::groups) {
+        return Status::mode;
+    }
+    if (output.size() > limits_.batchRows) {
+        return Status::capacity;
+    }
+    return slot->group()->read(key, offset, output, written, total);
 }
 
 } // namespace omp_index

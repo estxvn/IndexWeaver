@@ -1,6 +1,6 @@
 # omp-index
 
-omp-index manages in-memory associations for open.mp. Direct registries map sparse signed IDs to nonnegative indices. Bidirectional registries also support inverse lookup and enforce one-to-one ownership of each index. Conditional writes and atomic batches protect the component's index state during updates and reloads.
+omp-index manages in-memory associations for open.mp. Direct registries map sparse signed IDs to nonnegative indices. Bidirectional registries also support inverse lookup and enforce one-to-one ownership of each index. Group registries index members by a signed equality key, with atomic moves and bounded pages. Conditional writes and atomic pair batches protect the component's index state during updates and reloads.
 
 Version 2.0.0 is under development. See the [validation record](docs/omp-index-v2-validation.md) for current evidence and qualification gates.
 
@@ -45,7 +45,7 @@ public OnGameModeExit()
 
 An ID may use every signed Pawn cell value. The stored index must be nonnegative. Check the result and the bounds of any Pawn array before indexing it. The script owns the lifetime and identifiers of players, vehicles and other entities, the synchronization with its arrays and database, and treatment of every status. A successful lookup gives the stored index and does not establish that an engine entity or external database row still exists.
 
-The [examples](examples/) cover account ↔ player lookup and staged reloads. For PostgreSQL or any other database, validate that IDs fit into a signed Pawn cell before using them as keys, and keep the application arrays synchronized with the successful registry update.
+The [examples](examples/) cover account ↔ player lookup, staged reloads and properties grouped by owner. For PostgreSQL or any other database, validate that IDs fit into a signed Pawn cell before using them as keys, and keep the application arrays synchronized with the successful registry update.
 
 ## Handles, failures and reloads
 
@@ -55,7 +55,7 @@ Registries belong to the creating AMX. Unloading that script destroys its regist
 
 Build candidate data in a temporary registry. After checking each batch and any related Pawn state, swap the registry contents in one call and destroy the temporary handle to release the old data. Pair and memory budgets apply while both copies are live.
 
-See the [API and transaction contracts](docs/omp-index-v2-design.md#public-api), including the complete set of 20 natives and six Pawn stocks. The [one-to-many design](docs/omp-index-v2-groups-proposal.md) is a separate proposal for review.
+See the [24-native API and compatibility matrix](docs/omp-index-v2-api.md), the [pair transaction contracts](docs/omp-index-v2-design.md#public-api), and the [group registry architecture](docs/omp-index-v2-groups.md). The Pawn include also provides six stocks.
 
 ## Build and test
 
@@ -91,9 +91,9 @@ All options use positive integer values under `omp_index` in the server configur
 | --- | ---: | --- |
 | `max_slots` | 1,024 | Maximum materialized slots, including retired slots. |
 | `max_registries_per_amx` | 128 | Maximum live registry count for a single AMX. Must fit within `max_slots`. |
-| `max_pairs_per_registry` | 1,048,576 | Maximum active pairs in a registry. Also caps its explicit reservation target. |
-| `max_total_pairs` | 2,097,152 | Maximum active pairs across all registries, including staging registries. |
-| `max_batch_rows` | 4,096 | Maximum rows per bulk native. |
+| `max_pairs_per_registry` | 1,048,576 | Maximum active pairs or memberships in a registry. Also caps pair reservation. |
+| `max_total_pairs` | 2,097,152 | Maximum combined pairs and memberships, including staging registries. |
+| `max_batch_rows` | 4,096 | Maximum rows per bulk native or group page. |
 | `max_requested_bytes` | 134,217,728 | Maximum requested bytes tracked by the manager. Includes retained capacity and simultaneous scratch and replacement allocations. |
 
 The memory budget covers slot metadata, owner contexts, registry objects and their live storage allocations. It also counts allocated-but-empty capacity and temporary buffers during reserve, shrink or bulk writes. Allocator metadata, native stack usage, runtime objects outside the controlled allocator and process RSS are measured separately. A reserve failure can leave additional table capacity available. It preserves the associations. Destroying a registry releases its storage and returns its slot to the free list. Slot storage is retained up to bounded high-water capacity until shutdown.

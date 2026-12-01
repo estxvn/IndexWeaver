@@ -1,0 +1,20 @@
+[
+  {
+    "platform": "windows-x86",
+    "target_seconds": 86400,
+    "state": "running",
+    "original_component_sha256": "2ab1bdc787dbeefec8b1eec96e55c1f5b4a5ea33a883080907bc3cc073fb6579",
+    "measured_elapsed_ms": 1560081,
+    "operations": 3488352,
+    "observed_utc": "2026-12-01T01:56:46.1185646+00:00"
+  },
+  {
+    "platform": "linux-x86",
+    "target_seconds": 86400,
+    "state": "running",
+    "original_component_sha256": "77b1a7a5f633612a338e1af54359425e35522788dd340d00e978385619c1aac4",
+    "measured_elapsed_ms": 1560060,
+    "operations": 3494176,
+    "observed_utc": "2026-12-01T01:56:46.1250483+00:00"
+  }
+]

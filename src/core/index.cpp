@@ -2,44 +2,19 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cstring>
 #include <limits>
 #include <memory>
 #include <new>
 #include <type_traits>
-#include <utility>
 
 namespace omp_index {
 namespace {
 
-constexpr auto noSlot = std::numeric_limits<std::size_t>::max();
 constexpr auto maxRowCount = static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max());
 
-Status allocationStatus() noexcept {
-    try {
-        throw;
-    } catch (const CapacityError&) {
-        return Status::capacity;
-    } catch (const std::bad_alloc&) {
-        return Status::allocation;
-    } catch (...) {
-        return Status::internal;
-    }
-}
-
-bool validWriteMode(WriteMode mode) noexcept {
-    return mode == WriteMode::upsert || mode == WriteMode::insert_only || mode == WriteMode::update_only;
-}
-
-Status validateWrite(bool exists, WriteMode mode) noexcept {
-    if (exists && mode == WriteMode::insert_only) {
-        return Status::duplicate_id;
-    }
-    if (!exists && mode == WriteMode::update_only) {
-        return Status::not_found;
-    }
-    return Status::ok;
-}
+using detail::allocationStatus;
+using detail::validWriteMode;
+using detail::validateWrite;
 
 // A raw PMR allocation keeps the fallible work out of checked-container constructors.
 template<class T>
@@ -80,161 +55,6 @@ struct Removal {
     std::int32_t id;
 };
 
-unsigned char fingerprint(std::uint32_t hash) noexcept {
-    // The low bit leaves zero available as the empty marker.
-    return static_cast<unsigned char>((hash >> 24) | 1U);
-}
-
-}
-
-Index::Table::Table(std::pmr::memory_resource* memory, std::uint32_t seed) noexcept
-    : memory_(memory), seed_(seed) {}
-
-Index::Table::~Table() {
-    if (slots_ != 0) {
-        memory_->deallocate(entries_, bytes(), alignof(Entry));
-    }
-}
-
-std::size_t Index::Table::bytes() const noexcept {
-    return slots_ * bytesPerSlot;
-}
-
-std::size_t Index::Table::slotsFor(std::size_t pairs) {
-    if (pairs == 0) {
-        return 0;
-    }
-    constexpr auto largest = std::numeric_limits<std::size_t>::max() / bytesPerSlot;
-    std::size_t slots = 8;
-    while (pairs > slots - slots / 4) {
-        if (slots > largest / 2) {
-            throw CapacityError{};
-        }
-        slots *= 2;
-    }
-    return slots;
-}
-
-std::uint32_t Index::Table::hash(std::int32_t key) const noexcept {
-    auto bits = static_cast<std::uint32_t>(key) ^ seed_;
-    bits = (bits ^ (bits >> 16)) * UINT32_C(0x7feb352d);
-    bits = (bits ^ (bits >> 15)) * UINT32_C(0x846ca68b);
-    bits ^= bits >> 16;
-    return bits;
-}
-
-std::size_t Index::Table::find(std::int32_t key) const noexcept {
-    if (slots_ == 0) {
-        return noSlot;
-    }
-    const auto mask = slots_ - 1;
-    const auto bits = hash(key);
-    const auto tag = fingerprint(bits);
-    for (auto slot = bits & mask; occupied_[slot]; slot = (slot + 1) & mask) {
-        if (occupied_[slot] == tag && entries_[slot].key == key) {
-            return slot;
-        }
-    }
-    return noSlot;
-}
-
-bool Index::Table::get(std::int32_t key, std::int32_t& value) const noexcept {
-    const auto slot = find(key);
-    if (slot == noSlot) {
-        return false;
-    }
-    value = entries_[slot].value;
-    return true;
-}
-
-std::int32_t* Index::Table::valueOf(std::int32_t key) noexcept {
-    const auto slot = find(key);
-    return slot == noSlot ? nullptr : &entries_[slot].value;
-}
-
-void Index::Table::put(std::int32_t key, std::int32_t value) noexcept {
-    assert(slots_ != 0);
-    const auto mask = slots_ - 1;
-    const auto bits = hash(key);
-    const auto tag = fingerprint(bits);
-    auto slot = bits & mask;
-    while (occupied_[slot]) {
-        if (occupied_[slot] == tag && entries_[slot].key == key) {
-            entries_[slot].value = value;
-            return;
-        }
-        slot = (slot + 1) & mask;
-    }
-    assert(size_ < slots_ - slots_ / 4);
-    entries_[slot] = {key, value};
-    occupied_[slot] = tag;
-    ++size_;
-}
-
-void Index::Table::erase(std::int32_t key) noexcept {
-    auto gap = find(key);
-    if (gap == noSlot) {
-        return;
-    }
-    const auto mask = slots_ - 1;
-    for (auto slot = (gap + 1) & mask; occupied_[slot]; slot = (slot + 1) & mask) {
-        const auto origin = hash(entries_[slot].key) & mask;
-        // Move a row only if its probe from home runs through the current gap.
-        if (((gap - origin) & mask) < ((slot - origin) & mask)) {
-            entries_[gap] = entries_[slot];
-            occupied_[gap] = occupied_[slot];
-            gap = slot;
-        }
-    }
-    occupied_[gap] = 0;
-    --size_;
-}
-
-void Index::Table::clear() noexcept {
-    if (slots_ != 0) {
-        std::memset(occupied_, 0, slots_);
-    }
-    size_ = 0;
-}
-
-void Index::Table::rebuild(std::size_t slots, Table& destination) const {
-    assert(destination.slots_ == 0);
-    destination.seed_ = seed_;
-    if (slots == 0) {
-        assert(size_ == 0);
-        return;
-    }
-
-    auto* block = static_cast<std::byte*>(memory_->allocate(slots * bytesPerSlot, alignof(Entry)));
-    destination.entries_ = reinterpret_cast<Entry*>(block);
-    destination.occupied_ = reinterpret_cast<unsigned char*>(block + slots * sizeof(Entry));
-    destination.slots_ = slots;
-    std::uninitialized_default_construct_n(destination.entries_, slots);
-    std::memset(destination.occupied_, 0, slots);
-
-    for (std::size_t slot = 0; slot < slots_; ++slot) {
-        if (occupied_[slot]) {
-            const auto& entry = entries_[slot];
-            destination.put(entry.key, entry.value);
-        }
-    }
-}
-
-void Index::Table::reserve(std::size_t pairs) {
-    if (pairs > slots_ - slots_ / 4) {
-        Table replacement(memory_, seed_);
-        rebuild(slotsFor(pairs), replacement);
-        swapStorage(replacement);
-    }
-}
-
-void Index::Table::swapStorage(Table& other) noexcept {
-    assert(memory_ == other.memory_);
-    std::swap(seed_, other.seed_);
-    std::swap(entries_, other.entries_);
-    std::swap(occupied_, other.occupied_);
-    std::swap(slots_, other.slots_);
-    std::swap(size_, other.size_);
 }
 
 Index::Index(Mode mode, std::pmr::memory_resource* memory, std::uint32_t seed) noexcept

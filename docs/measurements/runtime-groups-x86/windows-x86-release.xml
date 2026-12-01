@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="(empty)"
+	tests="8"
+	failures="0"
+	disabled="0"
+	skipped="0"
+	hostname=""
+	time="20"
+	timestamp="2026-11-30T20:49:27"
+	>
+	<testcase name="index" classname="index" time="4.39826" status="run">
+		<properties/>
+		<system-out>Index operations, transactions, failpoints, reference model and collisions passed.
+</system-out>
+	</testcase>
+	<testcase name="groups" classname="groups" time="4.22114" status="run">
+		<properties/>
+		<system-out>Group membership, transactional moves, pagination, shrink and fault tests passed.
+</system-out>
+	</testcase>
+	<testcase name="registry" classname="registry" time="4.93637" status="run">
+		<properties/>
+		<system-out>Registry lifecycle, allocation and quota tests passed
+</system-out>
+	</testcase>
+	<testcase name="stress" classname="stress" time="4.56106" status="run">
+		<properties/>
+		<system-out>PASS mixed elapsed_ms=31 operations=450000 peak_requested_bytes=147928
+</system-out>
+	</testcase>
+	<testcase name="staged_budget" classname="staged_budget" time="0.350908" status="run">
+		<properties/>
+		<system-out>PASS stage pairs=1048576 each peak_requested_bytes=75563392 after_destroy_requested_bytes=37749064
+</system-out>
+	</testcase>
+	<testcase name="group_staged_hot" classname="group_staged_hot" time="0.180057" status="run">
+		<properties/>
+		<system-out>PASS group_stage shape=hot active=1048576 staged=1048576 swapped=1 peak_requested_bytes=76546712 budget_rejections=0
+</system-out>
+	</testcase>
+	<testcase name="group_staged_singletons" classname="group_staged_singletons" time="0.265766" status="run">
+		<properties/>
+		<system-out>PASS group_stage shape=singletons active=1048576 staged=786432 swapped=0 peak_requested_bytes=121635200 budget_rejections=1
+</system-out>
+	</testcase>
+	<testcase name="pawn_boundary" classname="pawn_boundary" time="1.57449" status="run">
+		<properties/>
+		<system-out>Pawn boundary tests passed
+</system-out>
+	</testcase>
+</testsuite>
