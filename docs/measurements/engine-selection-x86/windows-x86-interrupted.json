@@ -1,0 +1,21 @@
+{
+  "platform": "windows-x86",
+  "status": "interrupted",
+  "requested_seconds": 86400,
+  "component_sha256": "2ab1bdc787dbeefec8b1eec96e55c1f5b4a5ea33a883080907bc3cc073fb6579",
+  "observed_runtime": {
+    "version": "1.6.7.3218",
+    "source_commit": "3d20f3dc0e26917264cdc8585c65913e080a143c"
+  },
+  "last_workload_checkpoint": {
+    "elapsed_ms": 57540046,
+    "operations": 128725408
+  },
+  "original_runner_status": null,
+  "observed_stopped_utc": "2026-12-01T21:48:50.797429+00:00",
+  "process": {
+    "pid": 21296,
+    "running": false,
+    "temporary_server_running": false
+  }
+}

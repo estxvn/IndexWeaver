@@ -15,13 +15,15 @@ Report the median paired delta along with variation across seeds and operating s
 
 ## Controlled comparison
 
-Start the repeat run after the existing Windows and Linux x86 pair-only sessions have reached conclusive outcomes and stopped. Preserve their earlier logs and verdicts before recording the new benchmark. Run Windows and Linux serially on the same host. Record the host idle samples, platform, CPU, compiler and optimization flags, source hashes, exact executable hashes and seed order. Isolate Linux processes on a specific CPU where supported. Each group of compared algorithms must see the same trace and reserve policy within the same run.
+Start the repeat after both Windows and Linux x86 pair-only processes stop. Preserve their logs and original verdicts. If the host interrupted either process before it wrote a verdict, archive its original evidence and the observed stop separately. Run Windows and Linux serially on the same host. Record the host idle samples, platform, CPU, compiler and optimization flags, source hashes, exact executable hashes and seed order. Isolate Linux processes on a specific CPU where supported. Each group of compared algorithms must see the same trace and reserve policy within the same run.
 
 The bounded decision matrix starts with the scalar 75% reference, lower load limits, and distance-based early termination with both saturated displacement and a compact fingerprint/displacement representation. Use dense, sparse, clustered and churn workloads. Synthetic collision cases exercise the candidate's invariant and worst-case termination. They are a separate control from ordinary workload timing. Compare the old v1.1 engine with the chosen production candidate on the exact archived trace. Existing native p99 and group storage results remain usable for the binaries identified in those reports.
 
+The recovered coordinator completed both controlled lanes and the Linux x86 historical comparison on December 1, 2026. The existing first-party `scalar75` table is selected. Its allocation boundaries and memory requirements held across the controlled checks. Alternatives with lower ceilings used more memory where they materially improved misses. The displacement variants raised successful probe cost and their faster misses depended on the workload. The decision accepts the documented historical miss and removal regressions and leaves the improved one-probe erase as a measured prototype. [Decision, raw results and provenance](measurements/engine-selection-x86/README.md)
+
 Use one complete matrix and a focused repeat for any material ambiguity. After selection, evaluate the integrated table in both pair directions and with grouped payloads. A prototype result does not qualify a component binary.
 
-The [benchmark guide](../benchmarks/engine_selection/README.md) specifies traces, candidate representations and raw outputs. The [local Windows coordinator](../scripts/run_controlled_storage.py) snapshots the archived source and prior verdicts, waits for both processes to exit, checks the host idle window, and builds and measures Windows x86 and Linux x86 serially. Its separate result directory records waiting, blocked and completed states.
+The benchmark guide specifies traces, candidate representations and raw outputs. The local Windows coordinator waits for both processes to stop, archives the prior evidence and source, checks the host idle window, and builds and measures Windows x86 and Linux x86 serially. Its separate result directory records waiting, blocked and completed states. [Benchmark guide](../benchmarks/engine_selection/README.md) · [Coordinator](../scripts/run_controlled_storage.py)
 
 ## Adversarial audit of the selected source
 
@@ -54,9 +56,9 @@ The six-second Linux x86 preflight used the earlier 1:N package with the new wor
 | Evidence | Current status |
 | --- | --- |
 | Earlier pair-only continuous runs | Interrupted at 15 hours and 59 minutes on both platforms. Original binaries and evidence retained. |
-| Controlled repeat and final backend selection | The original coordinator stopped before measuring. Recovery requires a separate snapshot and result directory. |
-| Final adversarial audit | Pending selection. Independent preliminary source review can proceed while the earlier runs continue. |
-| Continuous run of the final exact binary | Pending selection, fixes, and audited package builds. |
+| Controlled repeat and final backend selection | Complete. Windows and Linux x86 both passed the six-variant matrix. Selected the existing scalar 75% table. |
+| Final adversarial audit | Pending comprehensive review of the selected implementation. Preliminary review evidence is recorded above. |
+| Continuous run of the final exact binary | Pending final audit, candidate freeze and audited package builds. |
 
 Passing the earlier pair-only or 1:N smoke runs qualifies only the measured aspects of those named revisions. Stable qualification requires the final audit and both final continuous runs.
 

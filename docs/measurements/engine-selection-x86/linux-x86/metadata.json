@@ -1,0 +1,89 @@
+{
+  "status": "passed",
+  "started_utc": "2026-12-01T21:54:08.245264+00:00",
+  "platform": "linux-x86",
+  "host": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "build_info": "source_commit=1c2b1cb71964ecd984729ae887eb9005e7d32c42\nscalar_sha256=d7d2ca31978c5f2519826b0c27c47504333fdbfef3e1ca4b907922a296d0ae50\ncompiler=GNU 13.3.0\ncompiler_path=/usr/bin/c++\nflags=-m32 -O3 -DNDEBUG\nipo=\nconfiguration=Release\n",
+  "earlier_runs": [
+    {
+      "platform": "windows-x86",
+      "status": "interrupted",
+      "evidence_sha256": "a2fe34878c4e55f235d31eb0e0a7162af35059c3d6251ff7d20ded055c98828e",
+      "audit_snapshot_sha256": "d03bfde66fed27df51bd3bfc90642fe37207d8d9efae322d5b17d6637d6d2d41",
+      "component_sha256": "2ab1bdc787dbeefec8b1eec96e55c1f5b4a5ea33a883080907bc3cc073fb6579",
+      "runtime_sha256": null,
+      "observed_runtime": {
+        "version": "1.6.7.3218",
+        "source_commit": "3d20f3dc0e26917264cdc8585c65913e080a143c"
+      },
+      "last_workload_checkpoint": {
+        "elapsed_ms": 57540046,
+        "operations": 128725408
+      }
+    },
+    {
+      "platform": "linux-x86",
+      "status": "interrupted",
+      "evidence_sha256": "7e075f6014a145d11e6fcaec5ac63c0c773326580755346981d44337b4073113",
+      "audit_snapshot_sha256": "d03bfde66fed27df51bd3bfc90642fe37207d8d9efae322d5b17d6637d6d2d41",
+      "component_sha256": "77b1a7a5f633612a338e1af54359425e35522788dd340d00e978385619c1aac4",
+      "runtime_sha256": null,
+      "observed_runtime": {
+        "version": "1.6.7.3218",
+        "source_commit": "3d20f3dc0e26917264cdc8585c65913e080a143c"
+      },
+      "last_workload_checkpoint": {
+        "elapsed_ms": 57540070,
+        "operations": 128876608
+      }
+    }
+  ],
+  "seeds": [
+    2026,
+    2027,
+    2028,
+    2029,
+    2030
+  ],
+  "profile": "full",
+  "binaries": {
+    "selection_scalar75": "a4bcfb0954b06e9cd1f0919c90a01e42795edec2e4ca0312f14b8de13dc7e985",
+    "selection_scalar75_synthetic": "85a545c7671acf0f8cca64f02231465fbb3dcda0796bdb1ddb5e6be243beda0b",
+    "selection_scalar62": "894381c6f1ea01b5f6c815e8b2a6aaa4f22598377ced12bd5c456f22971da241",
+    "selection_scalar62_synthetic": "52c9a83de2f72cec1b8f73f2ba9c455e2bc2dfc8ef3269470067604a09c8a921",
+    "selection_scalar50": "543604395610544d83207cf519446b5b95bf91f1e50934cc24a74d05213e9f1a",
+    "selection_scalar50_synthetic": "fb01f1fb9510792a8e7c60fbc22d503472edcd762021315fcc699a5070018eb3",
+    "selection_scalar_distance4": "5f2b2e2039d7356e9a4dd1790f5d9ee11f3b74919e976d60c1a124e4786f3cfe",
+    "selection_scalar_distance4_synthetic": "d1bd5a1a52c6b273cd7560bdfcc4f89cf9cbac42ce08d8565a4017df5ee84985",
+    "selection_robin8": "646f8f2a509e9203ddfc773ee693a3448f18bde9022dd916451cbb7533187787",
+    "selection_robin8_synthetic": "fda4583577c5401f32bb2a452fbd5307de644d618adaec74df5c53c1d0ddef0b",
+    "selection_robin4": "df3f68c2d0bd82361866678a98e51367759a0043ed16c7dcbe5477d627a26098",
+    "selection_robin4_synthetic": "275eaa8fd248e33979290d3a0bb718739b81ed98c8648aa774c40cc751679adc"
+  },
+  "headers": {
+    "scalar75": "fd3c1ea92cbd896327d2bfeb2e5784ab99b6c5ce9cf2a877e7e614cc7bdeb50c",
+    "scalar62": "62d8de698c3a64c86a511b20a53fbb06a6ea545bf39a44547e254ec113d89305",
+    "scalar50": "5f61a684ef14848ef745204f559fca23af4fde654ba206b3626063f4d38c6c95",
+    "scalar_distance4": "eb4a5895cfe494f2a177e6a35a26725087285a24374b4f1cdba2f5c263a1cc87",
+    "robin8": "c236c5ed38927003127f86888e3a18cb756e4bb5a08a721a7bde1b7021848fc9",
+    "robin4": "f2506d484b2989fed4b71d7b9067cc21fd2ad57fa27c7158f6ea73cbfe61d114"
+  },
+  "verified": [
+    "selection_scalar75",
+    "selection_scalar75_synthetic",
+    "selection_scalar62",
+    "selection_scalar62_synthetic",
+    "selection_scalar50",
+    "selection_scalar50_synthetic",
+    "selection_scalar_distance4",
+    "selection_scalar_distance4_synthetic",
+    "selection_robin8",
+    "selection_robin8_synthetic",
+    "selection_robin4",
+    "selection_robin4_synthetic"
+  ],
+  "raw_sha256": "daf974225387a309b888139ef82276cefa2dc0b107404d68755e6db96ffed7ac",
+  "summary_sha256": "19e645580af85a49d8f1ad0e2939d33531b0881870598c43b35efa604f77697f",
+  "paired_cases": 75,
+  "finished_utc": "2026-12-01T21:55:05.387743+00:00"
+}

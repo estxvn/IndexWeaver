@@ -23,8 +23,9 @@ The package verifier checks the v2.0.0 include metadata, binary architecture, in
 | Packaged Win32 open.mp | PASS | Three successful group scenarios, two GMXs with a surviving filterscript, a filterscript reload, all exit markers and exit code 0. Six measured workload seconds, 28,800 operations. [Evidence](measurements/runtime-groups-x86/windows-x86-runtime.json) |
 | Packaged Linux x86 open.mp | PASS | Same lifecycle markers and exit code 0. Six measured workload seconds, 28,320 operations. [Evidence](measurements/runtime-groups-x86/linux-x86-runtime.json) |
 | Storage and maximum-size native batch comparisons | PASS | Historical and current pair engines on the same trace, two x86 group storage matrices, and 128 × 4,096 inputs per Pawn operation. Pair p99 registered 1 ms in both servers. Group pages crossed zero timer ticks at the one-millisecond resolution. [Group and native measurements](measurements/groups-x86/README.md), [historical pair comparison](omp-index-v2-storage.md#exact-historical-engine-trace-on-linux-x86) |
-| Final backend selection and performance acceptance | PENDING | Forward miss regression against v1.1 and singleton staging limits remain visible. Maintained flat alternatives must satisfy checked allocation and equivalent commit guarantees. The native p99 traces cover reserved normal workloads. Extreme workloads and growth tails have separate costs. |
-| Continuous 24-hour qualification of final exact binary | PENDING | Starts once the backend and final configuration are selected. Current group binaries have short runtime evidence. |
+| Final backend selection | COMPLETE | The controlled Windows and Linux x86 comparison selected the first-party scalar 75% table. The recorded historical miss and remove regressions, native coverage and memory tradeoffs remain part of the decision. [Controlled results](measurements/engine-selection-x86/README.md) |
+| Final adversarial audit and candidate freeze | PENDING | Review the selected implementation and validate any resulting fixes before building the final immutable packages. |
+| Continuous 24-hour qualification of final exact binary | PENDING | Requires the completed final audit and candidate freeze. Current group binaries have short runtime evidence. |
 
 ## Default budget and lifecycle
 

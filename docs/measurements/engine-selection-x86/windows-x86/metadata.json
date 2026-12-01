@@ -1,0 +1,89 @@
+{
+  "status": "passed",
+  "started_utc": "2026-12-01T21:50:21.777935+00:00",
+  "platform": "windows-x86",
+  "host": "Windows-11-10.0.26300-SP0",
+  "build_info": "source_commit=1c2b1cb71964ecd984729ae887eb9005e7d32c42\nscalar_sha256=d7d2ca31978c5f2519826b0c27c47504333fdbfef3e1ca4b907922a296d0ae50\ncompiler=MSVC 19.52.37029.0\ncompiler_path=C:/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/MSVC/14.52.37025/bin/Hostx64/x86/cl.exe\nflags=/DWIN32 /D_WINDOWS /EHsc /O2 /Ob2 /DNDEBUG\nipo=\nconfiguration=Release\n",
+  "earlier_runs": [
+    {
+      "platform": "windows-x86",
+      "status": "interrupted",
+      "evidence_sha256": "a2fe34878c4e55f235d31eb0e0a7162af35059c3d6251ff7d20ded055c98828e",
+      "audit_snapshot_sha256": "d03bfde66fed27df51bd3bfc90642fe37207d8d9efae322d5b17d6637d6d2d41",
+      "component_sha256": "2ab1bdc787dbeefec8b1eec96e55c1f5b4a5ea33a883080907bc3cc073fb6579",
+      "runtime_sha256": null,
+      "observed_runtime": {
+        "version": "1.6.7.3218",
+        "source_commit": "3d20f3dc0e26917264cdc8585c65913e080a143c"
+      },
+      "last_workload_checkpoint": {
+        "elapsed_ms": 57540046,
+        "operations": 128725408
+      }
+    },
+    {
+      "platform": "linux-x86",
+      "status": "interrupted",
+      "evidence_sha256": "7e075f6014a145d11e6fcaec5ac63c0c773326580755346981d44337b4073113",
+      "audit_snapshot_sha256": "d03bfde66fed27df51bd3bfc90642fe37207d8d9efae322d5b17d6637d6d2d41",
+      "component_sha256": "77b1a7a5f633612a338e1af54359425e35522788dd340d00e978385619c1aac4",
+      "runtime_sha256": null,
+      "observed_runtime": {
+        "version": "1.6.7.3218",
+        "source_commit": "3d20f3dc0e26917264cdc8585c65913e080a143c"
+      },
+      "last_workload_checkpoint": {
+        "elapsed_ms": 57540070,
+        "operations": 128876608
+      }
+    }
+  ],
+  "seeds": [
+    2026,
+    2027,
+    2028,
+    2029,
+    2030
+  ],
+  "profile": "full",
+  "binaries": {
+    "selection_scalar75.exe": "ad7eae348fc4280e1eaa9457d02d45b55a8b893145184b857630e5a12825eb72",
+    "selection_scalar75_synthetic.exe": "b76f13e3e4b785377854f0d16266232321235258433eb8710aee0f3eaf55db1e",
+    "selection_scalar62.exe": "3b52987eefc46b4472e5af6e86a52a9b8bc3cec6a217a44f3707f2e693462a68",
+    "selection_scalar62_synthetic.exe": "aa3a46c071c6798b9c0116a1059008db012dad621af4913422e4876b6e777b64",
+    "selection_scalar50.exe": "02cfc9ec869df212862de50000b5c9ba2e350de23aee1e4dd7af081d826b1d1a",
+    "selection_scalar50_synthetic.exe": "64384471e5fb6b8664b6ff800a02ba2c4d96b7b76958886a1fda834a1b93bf32",
+    "selection_scalar_distance4.exe": "c29bdcccd29ae34ca8684ff30d37679e334d3754638ce98258644e4c5d805d62",
+    "selection_scalar_distance4_synthetic.exe": "1433cdf16bae1911b223b0cac9c2015f19344faf5adbc23fadbcf4aeec1d4ca0",
+    "selection_robin8.exe": "f5b478ba8e42f3d86a1b6e88d82120dee06a5c72323e57ca880d25febf3b2ec0",
+    "selection_robin8_synthetic.exe": "571b50cb52a6acf4ef4dde7bfdbca8467afc31fc070758da3e1b708161a7335f",
+    "selection_robin4.exe": "52b380cd20c437aff36b971c19e53e96a7cfaa35e2f3a704fd795c337c9870d3",
+    "selection_robin4_synthetic.exe": "166cdea79f3b348e3f5964288a35811053170140825b67bcf8a1d6371aa8dd72"
+  },
+  "headers": {
+    "scalar75": "1240cefbbd3fdc9cd0c7a865d41b0a27168f9a13b58af686e19fe2cd8b4558b0",
+    "scalar62": "f893257c085a9e5fc438817214b4c5a47028a134d3263cb3a023343532b2de90",
+    "scalar50": "21ee7d47e408b73ed2fe0ac4c208bdb27fd25f66dadc670e43e956bf61111f27",
+    "scalar_distance4": "6e9ed30fd2086955acb99c78f32835ed3f9e0ec2b42f070e87e6f998e79e3193",
+    "robin8": "1cd29b66798bdb518846f369d903dcf4c4ce4a19fe0b2447ccce845a5854445a",
+    "robin4": "a3edec84c6b6aace795ab3512af34244a0a4bcc6cdffce79bdb95b2777456371"
+  },
+  "verified": [
+    "selection_scalar75.exe",
+    "selection_scalar75_synthetic.exe",
+    "selection_scalar62.exe",
+    "selection_scalar62_synthetic.exe",
+    "selection_scalar50.exe",
+    "selection_scalar50_synthetic.exe",
+    "selection_scalar_distance4.exe",
+    "selection_scalar_distance4_synthetic.exe",
+    "selection_robin8.exe",
+    "selection_robin8_synthetic.exe",
+    "selection_robin4.exe",
+    "selection_robin4_synthetic.exe"
+  ],
+  "raw_sha256": "f2b9574cd2dc096aca1907d9fddc1f440d73af2576171cd8f0db8985bb5dfac3",
+  "summary_sha256": "1dcb3b3f2c808caacd1d8640ccdea2b0815c5d287d73c16dea178d583a8021fe",
+  "paired_cases": 75,
+  "finished_utc": "2026-12-01T21:52:17.426818+00:00"
+}

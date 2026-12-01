@@ -1,0 +1,47 @@
+{
+  "format": "omp-index-prior-runs-v1",
+  "observed_utc": "2026-12-01T21:48:50.797429+00:00",
+  "processes": {
+    "windows-x86": {
+      "pid": 21296,
+      "running": false,
+      "temporary_server_running": false
+    },
+    "linux-x86": {
+      "container": "7b0734f73335d7b183c78f6188f28904742fa272c0e5b14d830e0e8873f5d800",
+      "running": false,
+      "state": "exited",
+      "exit_code": 255,
+      "oom_killed": false,
+      "finished_utc": "2026-12-01T19:17:51.723731969Z"
+    }
+  },
+  "continuity": {
+    "windows-x86": {
+      "reported_status": null,
+      "disposition": "interrupted",
+      "samples": 3839,
+      "maximum_sampling_gap_seconds": 15.110000000000582,
+      "nonmonotonic_samples": 0
+    },
+    "linux-x86": {
+      "reported_status": null,
+      "disposition": "interrupted",
+      "samples": 3840,
+      "maximum_sampling_gap_seconds": 15.116000000001804,
+      "nonmonotonic_samples": 0
+    }
+  },
+  "files": {
+    "linux-launch.json": "491a54f4e41cdc0d44d4076165ea20db783a6746b511a59ec1ec5f109da77e54",
+    "linux-x86-interrupted.json": "7e075f6014a145d11e6fcaec5ac63c0c773326580755346981d44337b4073113",
+    "linux-x86-pawn.log": "0cf5dba387cd0fa90e4c825ae5974deed43fff3c794e794fc9a41620ee39b779",
+    "linux-x86-rss.jsonl": "8a2520b5c13645f0ffe7dbe768042f5255db4c33addfa00ee823a8f08b4d0643",
+    "linux-x86.log": "d8620164d3dad1ad488f92f83e27c70c05ae6834dd2267ed011a52f33e2859e7",
+    "windows-launch.json": "ceee19458e01a300d70d0f024e8b06d0c2dd3ec249593b6b5165edf571232ac2",
+    "windows-x86-interrupted.json": "a2fe34878c4e55f235d31eb0e0a7162af35059c3d6251ff7d20ded055c98828e",
+    "windows-x86-pawn.log": "342396184c42eba31eae3af6e9a6cd0258d07128d5e5002e7665bc4bdd86412c",
+    "windows-x86-rss.jsonl": "01fe817862a4ebf0fecac0ecc9d2c4d7e5a258b07c51f561fed66c14f767f4c4",
+    "windows-x86.log": "0c7c1b3e4054d2d8a430a8483c46eadbcf0b03675bdea15eeec03ae79c2aa758"
+  }
+}

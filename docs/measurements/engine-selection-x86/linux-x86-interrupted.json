@@ -1,0 +1,24 @@
+{
+  "platform": "linux-x86",
+  "status": "interrupted",
+  "requested_seconds": 86400,
+  "component_sha256": "77b1a7a5f633612a338e1af54359425e35522788dd340d00e978385619c1aac4",
+  "observed_runtime": {
+    "version": "1.6.7.3218",
+    "source_commit": "3d20f3dc0e26917264cdc8585c65913e080a143c"
+  },
+  "last_workload_checkpoint": {
+    "elapsed_ms": 57540070,
+    "operations": 128876608
+  },
+  "original_runner_status": null,
+  "observed_stopped_utc": "2026-12-01T21:48:50.797429+00:00",
+  "process": {
+    "container": "7b0734f73335d7b183c78f6188f28904742fa272c0e5b14d830e0e8873f5d800",
+    "running": false,
+    "state": "exited",
+    "exit_code": 255,
+    "oom_killed": false,
+    "finished_utc": "2026-12-01T19:17:51.723731969Z"
+  }
+}
