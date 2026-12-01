@@ -1,0 +1,19 @@
+--- a/src/core/index.cpp
++++ b/src/core/index.cpp
+@@ -133,6 +133,10 @@
+-    for (auto slot = bits & mask; occupied_[slot]; slot = (slot + 1) & mask) {
+-        if (occupied_[slot] == tag && entries_[slot].key == key) {
+-            return slot;
+-        }
+-    }
+-    return noSlot;
++    for (auto slot = bits & mask;; slot = (slot + 1) & mask) {
++        const auto control = occupied_[slot];
++        if (control == tag) {
++            if (entries_[slot].key == key) {
++                return slot;
++            }
++        } else if (!control) {
++            return noSlot;
++        }
++    }

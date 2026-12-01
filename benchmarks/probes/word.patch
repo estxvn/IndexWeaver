@@ -1,0 +1,53 @@
+--- a/src/core/index.cpp
++++ b/src/core/index.cpp
+@@ -3,0 +4 @@
++#include <bit>
+@@ -87,0 +89,9 @@
++using ControlWord = std::uintptr_t;
++constexpr auto laneOnes = std::numeric_limits<ControlWord>::max() / 255U;
++constexpr auto laneHigh = laneOnes * 0x80U;
++constexpr auto laneLow = laneOnes * 0x7fU;
++
++ControlWord zeroLanes(ControlWord bytes) noexcept {
++    return ~(((bytes & laneLow) + laneLow) | bytes) & laneHigh;
++}
++
+@@ -133,2 +143,31 @@
+-    for (auto slot = bits & mask; occupied_[slot]; slot = (slot + 1) & mask) {
+-        if (occupied_[slot] == tag && entries_[slot].key == key) {
++    auto slot = bits & mask;
++    for (;;) {
++        if constexpr (std::endian::native == std::endian::little) {
++            if (slots_ - slot >= sizeof(ControlWord)) {
++                ControlWord control;
++                std::memcpy(&control, occupied_ + slot, sizeof(control));
++                const auto empty = zeroLanes(control);
++                auto matches = zeroLanes(control ^ (laneOnes * tag));
++                if (empty) {
++                    const auto firstEmpty = empty & (ControlWord{0} - empty);
++                    matches &= firstEmpty - 1;
++                }
++                while (matches) {
++                    const auto offset = static_cast<std::size_t>(std::countr_zero(matches)) / 8;
++                    if (entries_[slot + offset].key == key) {
++                        return slot + offset;
++                    }
++                    matches &= matches - 1;
++                }
++                if (empty) {
++                    return noSlot;
++                }
++                slot = (slot + sizeof(ControlWord)) & mask;
++                continue;
++            }
++        }
++        const auto control = occupied_[slot];
++        if (!control) {
++            return noSlot;
++        }
++        if (control == tag && entries_[slot].key == key) {
+@@ -137,2 +176,2 @@
+-    }
+-    return noSlot;
++        slot = (slot + 1) & mask;
++    }

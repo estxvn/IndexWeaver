@@ -16,7 +16,7 @@ The candidate retains table slabs on clear and frees them on destruction. Shrink
 
 ## Measurements
 
-The [raw Linux x64 CSV](measurements/storage-linux-x64.csv) records 400 fresh benchmark processes and 2,200 phase rows. The matrix combines 100, 1,000, 10,000, 100,000 and 1,000,000 entries, dense and sparse IDs, reservation and growth, four table implementations, and shuffle seeds 2026 through 2030. A bijection or native call adds behavioral guarantees outside this point-operation trace. The archived Robin Hood map and the historical-style PMR node map here omit the old registry and Pawn bridges. The [historical audit](omp-index-v2-audit.md#historical-performance-evidence) links the exact historical source and results.
+The [Linux x64 CSV](measurements/storage-linux-x64.csv) records 400 fresh benchmark processes and 2,200 phase rows. The [Windows x86 CSV](measurements/storage-windows-x86.csv) adds 240 processes and 1,320 phase rows using three of the same seeds. The matrix combines 100, 1,000, 10,000, 100,000 and 1,000,000 entries, dense and sparse IDs, reservation and growth, four table implementations, and shuffle seeds 2026 through 2030. Both traces measured the first-party table with fingerprints and in-place updates. The original Robin Hood and historical-style PMR wrappers are raw storage controls. Some update and removal call paths differ from the historical registries, and both omit the old registry and Pawn bridges. The [historical audit](omp-index-v2-audit.md#historical-performance-evidence) links the exact historical engines and results.
 
 The run used an Intel Core i5-13420H, Ubuntu 24.04.5 in Docker Desktop/WSL2 kernel 6.18.58.1, and GCC 13.3.0 with C++20, -O3, -DNDEBUG and -flto. Other work on the host can affect timings. Each point workload uses validated hit and miss checksums with the same input order for all candidates on that host. The table below reports medians of five process-level means, in ns per operation, for sparse reserved workloads. The final column measures each map's live requested bytes after insertion, excluding object and allocator overhead and operation input.
 
@@ -37,7 +37,21 @@ The run used an Intel Core i5-13420H, Ubuntu 24.04.5 in Docker Desktop/WSL2 kern
 
 At one million rows, the first-party table used about 23% fewer requested bytes than the historical PMR model and had a 21.5 ns/op higher erase cost than its own miss cost. Its miss mean was about 1.79× the original Robin Hood result and explicitly exceeds the proposed 20% review threshold. Dense used about 36% fewer requested bytes than the first-party table at 100,000 rows and was faster across that recorded workload. The comparison motivates keeping both candidates open rather than freezing the source implementation as the production backend.
 
+In the Windows x86 run, compiled with MSVC 19.52 using `/O2 /GL`, one million sparse reserved lookups had hit and miss medians of 22.01 and 21.32 ns for the first-party table, 30.77 and 11.57 ns for Robin Hood, 36.41 and 37.75 ns for historical-style PMR, and 33.74 and 31.24 ns for `unordered_dense`. Linux x64 and Windows x86 differ in toolchain, architecture and workload timings, so compare candidates within each run.
+
 The CSV records phase elapsed time, requested live and peak bytes where available, and Linux process peak RSS including inputs and the allocator. Throughput is operations divided by phase elapsed seconds. The p50/p95/p99 fields refer to the average ns per operation within timed blocks of up to 16 or 256 operations. They show short-run variability and include timer overhead. Use the reported block count to assess whether a percentile is informative at small sizes. These fields are not individual-operation latencies, native transition measurements, or the maximum-batch time gate.
+
+### Paired probe optimization
+
+Three experiments kept the same flat storage layout, hash distribution, allocation budget and logical commit rules. The comparator alternated candidate order with the seed and verified identical phase checksums. Each platform and variant used 84 processes covering two builds, seven seeds, three table sizes from 10,000 to 1,000,000, and dense and sparse reserved inputs. Aggregate medians below are representative points from each run.
+
+| Experiment | Observed gain | Observed cost | Decision |
+| --- | --- | --- | --- |
+| Scan tag and empty bytes in machine-word groups from the first slot | Linux x86 sparse misses at one million rows fell from 22.89 to 16.48 ns/op. | Linux x86 sparse hits rose from 35.71 to 64.97 ns/op. Linux x64 also regressed on large-table hits. | Retain as an experiment. |
+| Scalar home-slot check followed by a grouped scan | Linux x86 at 100,000 sparse rows, misses fell from 11.13 to 9.65 ns/op while hits went from 8.02 to 7.86. | Windows x86 at one million dense rows, misses fell from 43.29 to 42.06 ns/op while hits rose from 50.37 to 65.41. | Keep the existing scalar probe for cross-platform use. |
+| Scalar comparison of the fingerprint before the empty marker | Linux x64 hits at one million sparse rows fell from 20.73 to 18.11 ns/op. | Windows x86 10,000 dense misses rose from 37.18 to 43.35 ns/op. At one million sparse rows they changed from 48.84 to 49.44. | Keep the existing scalar probe. |
+
+The two grouped versions passed the engine transaction, failpoint, reference-model and collision tests on Linux x86 and x64. The tests and trace checksums establish correctness within this coverage. The performance differences justify retaining the simpler probe for the current candidate. Group comparisons use GCC 13.3 on Ubuntu under WSL2 and MSVC 19.52 on Windows, with optimized 32-bit and 64-bit builds as indicated. Compare values within the same paired run because host load varied. [Raw grouped scan](measurements/probe-word-linux.csv), [raw hybrid scan on Linux](measurements/probe-hybrid-linux.csv), [raw hybrid scan on Windows](measurements/probe-hybrid-windows-x86.csv), [raw scalar comparison on Linux](measurements/probe-tagfirst-linux.csv), [raw scalar comparison on Windows](measurements/probe-tagfirst-windows-x86.csv)
 
 ## Allocation and integrity checks
 
@@ -48,7 +62,8 @@ The CSV records phase elapsed time, requested live and peak bytes where availabl
 | unordered_dense Linux x64 | PASS | Same sweep as PMR. 1,029 returned allocation failure and 3,067 succeeded, with prior pairs and storage release verified. |
 | Historical Windows x86 Debug | FAIL | Final archived CI failed checked allocation sweeps. The local follow-up of the unmodified historic standalone executable was blocked at launch by Windows endpoint protection during the audit. |
 | Original Robin Hood precise requested bytes and equivalent failpoint sweeps | BLOCKED | The pinned table does not use the PMR resource used for comparison. |
-| Dense checked MSVC qualification, Boost fault tests, x86 server-native timings and comparative long-run results | PENDING | Requires equivalent checked storage preparation and the corresponding runtime experiments. |
+| Dense and PMR raw Win32 Release allocation sweeps | PASS | The PMR control returned 920 injected failures and 3,176 successes. Dense returned 1,036 failures and 3,060 successes. Prior pairs and allocation release were verified in each case. |
+| Final backend decision | PENDING | Qualify maintained alternatives with checked MSVC, compare equivalent registry-level and maximum-batch latency, and resolve the reported miss regression. Current x86 server-native timings cover only the first-party candidate. [Pawn measurements](measurements/pawn-x86/README.md) |
 
 ## Reproduce
 
@@ -63,3 +78,5 @@ build-perf/omp_index_storage_bench --faults dense
 ~~~
 
 The Linux recorded executable hash is 0b60329c39f88e30476ba08fe7ead7362c4bf1dc244ba4ea849f884d84f8366c. The LF CSV SHA-256 is 3ad19a56117181099578c0b5ad608e836f2384041747ff449fe9b6fcb7356200. The allocator sweep CLI is a comparative control run for the candidates on Linux or the tested Release toolchain. The standalone core's checked-target allocation tests remain enabled.
+
+To repeat a probe experiment, build the benchmark at `6232f4d`, apply one experiment patch with `git apply --unidiff-zero` in a disposable checkout at that commit, then build again with the same options and architecture. Run the comparator with the output CSV, architecture label, baseline executable and candidate executable. Each additional architecture uses the same three arguments. [Probe patches and comparator](../benchmarks/probes)
