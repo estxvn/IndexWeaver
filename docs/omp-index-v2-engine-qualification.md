@@ -1,0 +1,59 @@
+# Storage decision and qualification protocol
+
+The 2.0.0 public surface is frozen at 24 natives and six Pawn stocks. The decision concerns an internal table shared by direct, bidirectional and group registries. The current scalar table at commit `4e89a171ab4facf16f7a2a9b7ace3352a58c5552` is the reference. The [historical comparisons](omp-index-v2-storage.md) remain evidence for their recorded binaries and host conditions.
+
+## Decision criteria
+
+| Criterion | Evidence |
+| --- | --- |
+| Integrity and allocation | A proposed production implementation must support complete guarded commits after preflight, exact full-cell equality, safe collision termination, and correct probes after growth, backward movement, removal and shrink. Allocation failures must preserve the published relationships. Reused slots and AMX owners must preserve their existing guarantees. Use checked Windows Debug and Linux sanitizers on the integrated code. |
+| Memory | Record live and peak requested bytes at equal row counts and physical load. Include rehash overlap, scratch and representative stage-and-swap budgets for pairs and groups. An improvement at lower physical load comes with its own byte cost. |
+| Throughput and latency | Use paired traces for each platform and seed. Compare hit, miss, replace, remove and steady churn, and identify whether a measured percentile describes one operation or an aggregate per block. Verify that a modification preserves the checked logical trace. |
+| Complexity | Favor a change with a clear invariant, dependable exception boundaries and repeatable advantages across the relevant workloads. Retain the simpler scalar table when a faster miss comes with meaningful recurring hit, erase, memory or maintenance costs. |
+
+Report the median paired delta along with variation across seeds and operating systems. Investigate and record material regressions against IndexWeaver 1.1.0. The earlier 20% forward-lookup flag is a review signal. It expresses a workload that needs explanation and operational context. A difference near timer or host variation does not establish a meaningful advantage.
+
+## Controlled comparison
+
+Start the repeat run after the existing Windows and Linux x86 pair-only sessions have reached conclusive outcomes and stopped. Preserve their earlier logs and verdicts before recording the new benchmark. Run Windows and Linux serially on the same host. Record the host idle samples, platform, CPU, compiler and optimization flags, source hashes, exact executable hashes and seed order. Isolate Linux processes on a specific CPU where supported. Each group of compared algorithms must see the same trace and reserve policy within the same run.
+
+The bounded decision matrix starts with the scalar 75% reference, lower load limits, and distance-based early termination with both saturated displacement and a compact fingerprint/displacement representation. Use dense, sparse, clustered and churn workloads. Synthetic collision cases exercise the candidate's invariant and worst-case termination. They are a separate control from ordinary workload timing. Compare the old v1.1 engine with the chosen production candidate on the exact archived trace. Existing native p99 and group storage results remain usable for the binaries identified in those reports.
+
+Use one complete matrix and a focused repeat for any material ambiguity. After selection, evaluate the integrated table in both pair directions and with grouped payloads. A prototype result does not qualify a component binary.
+
+The [benchmark guide](../benchmarks/engine_selection/README.md) specifies traces, candidate representations and raw outputs. The [local Windows coordinator](../scripts/run_controlled_storage.py) snapshots the archived source and prior verdicts, waits for both processes to exit, checks the host idle window, and builds and measures Windows x86 and Linux x86 serially. Its separate result directory records waiting, blocked and completed states.
+
+## Adversarial audit of the selected source
+
+Bind the final audit to the selected Git tree and its actual component entry points. The contract treats AMX-supplied offsets, handles, signed cells, capacities and write policy as untrusted inputs to the adapter. The VM instance and its documented memory layout come from the pinned runtime. Review handle generation and ownership before dereference, lookup and mutation before publication, and whole output spans before writing.
+
+Trace common paths through `src/component.cpp`, `src/pawn`, the registry manager and the selected table. Verify startup and unload failure behavior, exact heap/stack span boundaries, arithmetic overflow, free-list links, generation retirement, logical and transient accounting, allocation injection, backward shifting, transaction rollback, grouping offsets and bounded pagination. Inspect mode and status precedence against the compatibility matrix. Use source-backed defensive regression assertions and independent reference models to resolve findings.
+
+Run the Windows and Linux x86 Debug and Release suites, Linux sanitizer and fuzz suites, official-runtime integration, compatibility review and reproducible packaging. Record open items and evidence scope. The completed audit and each result need the selected source revision and applicable binary hashes.
+
+### Preliminary source review
+
+The independent review examined `4e89a171ab4facf16f7a2a9b7ace3352a58c5552` before selection. It traced allocation, AMX ownership and reference validation, transaction publication, group bucket lifetimes, page bounds and output preservation against the implementation and the pinned SDK.
+
+| Observation | Evidence and disposition |
+| --- | --- |
+| Configuration registration can allocate in the host | The component now contains configuration-default registration failures and reports the failure through the host logger. Startup still validates every configured limit before enabling native dispatch. Checked against the pinned server's configuration path and by Linux x86 component syntax compilation. |
+| Pawn event registration can decline a handler or fail during allocation | The component publishes its subscription owner only after a successful registration and closes dispatch on failure. The fake-dispatcher regression covers rejection, allocation exception, first acceptance and repeated attachment. The Linux x86 Pawn boundary test passed. |
+| Unconditional deletion can probe the same table twice | The current pair path resolves the value before calling table erase. The group path also resolves the membership position before erase. Treat this separately from the hash table's backshift cost and compare a one-probe erase on the same reference layout before integration. |
+
+This review substantiated the two startup failures. The final source audit still needs the selected table, the integrated regressions, and the final runtime evidence.
+
+## Continuous runtime gate
+
+Build clean platform packages from one exact commit and record component, compiler and release archive SHA-256 digests. Record server configuration, compiled AMX digests and runtime version. Boot isolated servers on Windows and Linux x86 using the official pinned open.mp assets.
+
+The final workload exercises short-lived slots, persistent representative pair indexes, a large group, reassignments, mixed reads and writes, pagination, reserve and shrink. It records integrity checks, operation counts, throughput and timing intervals, resident memory samples and component-requested memory where exposed. The measured window must run continuously for at least 86,400 monotonic seconds on each platform and end with expected integrity and graceful shutdown markers. A short smoke run or an interrupted run records its actual coverage.
+
+| Evidence | Current status |
+| --- | --- |
+| Earlier pair-only continuous runs | In progress, original binaries and evidence retained. |
+| Controlled repeat and final backend selection | Pending completion of the earlier runtime jobs. |
+| Final adversarial audit | Pending selection. Independent preliminary source review can proceed while the earlier runs continue. |
+| Continuous run of the final exact binary | Pending selection, fixes, and audited package builds. |
+
+Passing the earlier pair-only or 1:N smoke runs qualifies only the measured aspects of those named revisions. Stable qualification requires the final audit and both final continuous runs.

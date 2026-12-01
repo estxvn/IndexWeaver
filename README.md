@@ -2,7 +2,7 @@
 
 omp-index manages in-memory associations for open.mp. Direct registries map sparse signed IDs to nonnegative indices. Bidirectional registries also support inverse lookup and enforce one-to-one ownership of each index. Group registries index members by a signed equality key, with atomic moves and bounded pages. Conditional writes and atomic pair batches protect the component's index state during updates and reloads.
 
-Version 2.0.0 is under development. See the [validation record](docs/omp-index-v2-validation.md) for current evidence and qualification gates.
+Version 2.0.0 is under development. See the [validation record](docs/omp-index-v2-validation.md) and the [storage selection and qualification protocol](docs/omp-index-v2-engine-qualification.md).
 
 ## Installation
 
