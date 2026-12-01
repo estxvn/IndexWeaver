@@ -15,7 +15,7 @@ Zero always means empty. In the displacement variants, positive codes represent 
 
 ## Run
 
-After both prior 24-hour processes end, keep the machine quiet and run the Linux and Windows lanes serially. Use the host coordinator to confirm process termination. The measurement script checks both conclusive verdict files and records their identities. A failed prior run can satisfy this prerequisite when its final verdict and failure evidence exist.
+After both prior 24-hour processes end, keep the machine quiet and run the Linux and Windows lanes serially. Use the host coordinator to confirm process termination. The measurement script records both final verdicts or coordinator-archived interruption records with hashes of the raw evidence. An interruption allows measurement to proceed after both processes stop and gives no qualification credit.
 
 ~~~sh
 cmake -S benchmarks/engine_selection -B BUILD -G Ninja -DCMAKE_CXX_FLAGS=-m32 \
@@ -35,6 +35,6 @@ The matrix checks matched insert, hit, miss, update, churn and erase results for
 
 - `raw.csv` has phase times, operation counts, checksums, requested live and peak bytes, slot counts, and allocation counts. The block percentiles are the per-operation averages within blocks of up to 128 operations.
 - `paired-summary.json` reports the median of the candidate-to-reference changes, pairing by seed within each exact workload. Equal-row cases may use different physical load. Fixed-load cases keep both rows and slots equal.
-- `metadata.json` records the source SHA, compiler, flags, generated-header and binary hashes, earlier qualification verdict digests, and the status of the correctness checks.
+- `metadata.json` records the source SHA, compiler, flags, generated-header and binary hashes, earlier verdict or interruption digests, and the status of the correctness checks.
 
 Do not use a synthetic win or any one phase as the backend decision. Compare hits and misses, removal and churn on both x86 targets. Check requested memory, peak growth and allocator correctness before assessing a timing gain. Repeat the exact historical engine comparison separately to quantify IndexWeaver 1.1 regressions. A changed storage candidate still needs registry-level transaction tests and native runtime qualification on the resulting exact binary.

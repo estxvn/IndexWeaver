@@ -25,6 +25,8 @@ METRICS = (
     "p99_block_ns", "live_rows", "slots", "requested_live_bytes", "requested_peak_bytes",
     "allocation_calls",
 )
+PRIOR_AUDIT_FORMAT = "omp-index-prior-runs-v1"
+
 
 
 @dataclass(frozen=True)
@@ -44,11 +46,68 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def archived_interruption(evidence_dir, kind, original):
+    """Validate a coordinator-observed stop without fabricating a runner verdict."""
+    snapshot_path = evidence_dir / "audit-snapshot.json"
+    if not snapshot_path.is_file():
+        raise ValueError(f"{kind} lacks a terminal verdict and a coordinator interruption snapshot")
+    snapshot = read_json(snapshot_path)
+    if snapshot.get("format") != PRIOR_AUDIT_FORMAT:
+        raise ValueError("Invalid predecessor audit format")
+    record_path = evidence_dir / f"{kind}-interrupted.json"
+    launch_path = evidence_dir / f"{kind.split('-')[0]}-launch.json"
+    required = [record_path, launch_path, *(evidence_dir / (kind + suffix)
+                                            for suffix in (".log", "-pawn.log", "-rss.jsonl"))]
+    if original is not None:
+        required.append(evidence_dir / f"{kind}.json")
+    digests = snapshot.get("files", {})
+    if any(not path.is_file() or digests.get(path.name) != sha256(path) for path in required):
+        raise ValueError(f"{kind} interruption evidence is missing or changed")
+
+    record = read_json(record_path)
+    launch = read_json(launch_path)
+    process = snapshot.get("processes", {}).get(kind, {})
+    if kind == "windows-x86":
+        stopped = (process.get("pid") == launch.get("pid")
+                   and process.get("temporary_server_running") is False)
+    else:
+        stopped = (process.get("container") == launch.get("container")
+                   and process.get("state") in ("exited", "dead"))
+    runtime = record.get("observed_runtime", {})
+    checkpoint = record.get("last_workload_checkpoint", {})
+    original_status = "running" if original is not None else None
+    if (not stopped or process.get("running") is not False or record.get("process") != process
+            or record.get("status") != "interrupted" or record.get("platform") != kind
+            or record.get("observed_stopped_utc") != snapshot.get("observed_utc")
+            or record.get("original_runner_status") != original_status
+            or snapshot.get("continuity", {}).get(kind, {}).get("disposition") != "interrupted"
+            or not 0 < checkpoint.get("elapsed_ms", 0) < 86400000 or checkpoint.get("operations", 0) <= 0
+            or record.get("requested_seconds") != 86400 or launch.get("duration_seconds") != 86400
+            or launch.get("platform") != kind or record.get("component_sha256") != launch.get("component_sha256")
+            or not re.fullmatch(r"[a-f0-9]{64}", record.get("component_sha256", ""))
+            or not re.fullmatch(r"[\d.]+", runtime.get("version", ""))
+            or not re.fullmatch(r"[a-f0-9]{40}", runtime.get("source_commit", ""))):
+        raise ValueError(f"{kind} has no supported interrupted disposition")
+    return {
+        "platform": kind, "status": "interrupted",
+        "evidence_sha256": sha256(record_path), "audit_snapshot_sha256": sha256(snapshot_path),
+        "component_sha256": record["component_sha256"], "runtime_sha256": None,
+        "observed_runtime": runtime, "last_workload_checkpoint": checkpoint,
+    }
+
+
 def old_results(evidence_dir):
     results = []
     for kind in ("windows-x86", "linux-x86"):
         path = evidence_dir / f"{kind}.json"
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = read_json(path) if path.is_file() else None
+        if data is None or data.get("status") == "running":
+            results.append(archived_interruption(evidence_dir, kind, data))
+            continue
         outcome = data.get("status")
         if data.get("platform") != kind or data.get("requested_seconds") != 86400 or outcome not in ("passed", "failed"):
             raise ValueError(f"{path} is not a final 24-hour verdict")

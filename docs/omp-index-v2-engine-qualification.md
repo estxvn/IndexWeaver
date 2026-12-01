@@ -53,9 +53,17 @@ The six-second Linux x86 preflight used the earlier 1:N package with the new wor
 
 | Evidence | Current status |
 | --- | --- |
-| Earlier pair-only continuous runs | In progress, original binaries and evidence retained. |
-| Controlled repeat and final backend selection | Pending completion of the earlier runtime jobs. |
+| Earlier pair-only continuous runs | Interrupted at 15 hours and 59 minutes on both platforms. Original binaries and evidence retained. |
+| Controlled repeat and final backend selection | The original coordinator stopped before measuring. Recovery requires a separate snapshot and result directory. |
 | Final adversarial audit | Pending selection. Independent preliminary source review can proceed while the earlier runs continue. |
 | Continuous run of the final exact binary | Pending selection, fixes, and audited package builds. |
 
 Passing the earlier pair-only or 1:N smoke runs qualifies only the measured aspects of those named revisions. Stable qualification requires the final audit and both final continuous runs.
+
+### Interruption of the earlier pair-only runs
+
+On December 1, 2026 the last Windows x86 workload heartbeat was recorded at 12:28:53 in Bogotá. It reports 57,540,046 ms and 128,725,408 operations. The last Linux x86 heartbeat at 12:28:47 reports 57,540,070 ms and 128,876,608 operations. Neither original run recorded a terminal workload marker, failure marker or verdict. Both RSS streams stopped before 12:29:28. The original component hashes still match their launch records.
+
+The Windows System log records an initiated shutdown at 12:29:30 and suspension at 12:29:34. The host clock was synchronized again at 14:17:07. Docker recorded exit code 255 for the Linux container and reported no out-of-memory kill. The Windows exit code is unavailable. The event sequence links the interruption to host power state. It does not support an application failure diagnosis or a 24-hour pass. Use the workload and RSS elapsed values for the evidenced duration. [Host and container event record](measurements/runtime-x86/pair-run-interruption-events.json)
+
+The original coordinator's only state was `waiting_for_previous_runs`. Its process no longer exists and its result directory contains no platform matrix, metadata or even a build directory.

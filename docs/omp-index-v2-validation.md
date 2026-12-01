@@ -32,12 +32,12 @@ Both platforms passed simultaneous staging of two 1,048,576-pair bijections. For
 
 The 1:N bucket compaction experiment populated 100,000 members, removed all but 256, then ran shrink. On both x86 targets live requested bytes dropped from 3,932,300 to 7,820 and the full retained group remained readable. [Shrink measurements and method](measurements/groups-x86/README.md)
 
-The two continuous 86,400-second runs of the earlier pair-only nucleus started on November 30, 2026 at 20:29 Bogotá time. Both retained their original packaged binaries, compiled AMXs and temporary runtime directories during this implementation. The new build, fixtures and measurements use separate paths. The older workloads remained active, so the benchmark reports identify the shared-host condition. Their logs, incremental RSS samples and eventual verdict stay under `work/index-qualification` in the task workspace. [Progress snapshot](measurements/runtime-groups-x86/earlier-pair-soak-progress.json)
+The earlier pair-only runs started on November 30, 2026 at 20:29 Bogotá time. Both retained their original binaries during the 1:N implementation, so the earlier benchmark reports identify the shared-host condition. The December 1 status check found a host interruption and preserved the original logs and RSS samples. Neither run wrote a terminal verdict. [Earlier progress snapshot](measurements/runtime-groups-x86/earlier-pair-soak-progress.json), [interruption evidence](omp-index-v2-engine-qualification.md#interruption-of-the-earlier-pair-only-runs)
 
 | Earlier candidate | Component SHA-256 | Status at this review |
 | --- | --- | --- |
-| Windows x86 pair-only | `2ab1bdc787dbeefec8b1eec96e55c1f5b4a5ea33a883080907bc3cc073fb6579` | PENDING, in progress |
-| Linux x86 pair-only | `77b1a7a5f633612a338e1af54359425e35522788dd340d00e978385619c1aac4` | PENDING, in progress |
+| Windows x86 pair-only | `2ab1bdc787dbeefec8b1eec96e55c1f5b4a5ea33a883080907bc3cc073fb6579` | Interrupted. Last workload heartbeat at 15 h 59 min. |
+| Linux x86 pair-only | `77b1a7a5f633612a338e1af54359425e35522788dd340d00e978385619c1aac4` | Interrupted. Last workload heartbeat at 15 h 59 min. |
 
 ## Reproduce
 

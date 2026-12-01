@@ -7,11 +7,17 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import time
 from zipfile import ZipFile
+
+
+PRIOR_AUDIT_FORMAT = "omp-index-prior-runs-v1"
+RUNTIME_BANNER = re.compile(r"(?m)^Starting open\.mp server \(([\d.]+)\) from commit ([0-9a-f]{40})$")
+SOAK_PROGRESS = re.compile(r"idx-runtime: soak elapsed=(\d+) operations=(\d+)")
 
 
 def utc():
@@ -64,6 +70,19 @@ class WindowsHost:
         finally:
             self.api.CloseHandle(handle)
 
+    def temporary_server_active(self):
+        # A stopped launcher alone does not establish that its server stopped.
+        command = (
+            "$ErrorActionPreference='Stop'; "
+            "$servers=Get-CimInstance Win32_Process -Filter \"Name='omp-server.exe'\" | Where-Object { "
+            "!$_.ExecutablePath -or $_.ExecutablePath -match 'omp-index-runtime-' }; "
+            "if ($servers) { 'running' } else { 'stopped' }"
+        )
+        status = capture("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command)
+        if status not in ("running", "stopped"):
+            raise RuntimeError("Could not establish whether a Windows runtime is still active")
+        return status == "running"
+
     def cpu_times(self):
         values = [ctypes.c_uint64() for _ in range(3)]
         if not self.api.GetSystemTimes(*map(ctypes.byref, values)):
@@ -86,6 +105,72 @@ class WindowsHost:
                 raise ctypes.WinError(ctypes.get_last_error())
 
 
+def interrupted_disposition(saved, launch, result_status, stopped, observed_at):
+    platform = launch["platform"]
+    log = (saved / (platform + ".log")).read_text(encoding="utf-8")
+    banner = RUNTIME_BANNER.search(log)
+    marks = list(SOAK_PROGRESS.finditer(log))
+    if not banner or not marks or "idx-runtime: soak complete" in log:
+        raise ValueError(f"Missing or ambiguous interruption evidence for {platform}")
+    elapsed, operations = map(int, marks[-1].groups())
+    if not 0 < elapsed < launch["duration_seconds"] * 1000 or operations <= 0:
+        raise ValueError(f"No incomplete workload checkpoint for {platform}")
+    return {
+        "platform": platform, "status": "interrupted",
+        "requested_seconds": launch["duration_seconds"],
+        "component_sha256": launch["component_sha256"],
+        "observed_runtime": {"version": banner[1], "source_commit": banner[2]},
+        "last_workload_checkpoint": {"elapsed_ms": elapsed, "operations": operations},
+        "original_runner_status": result_status,
+        "observed_stopped_utc": observed_at, "process": stopped,
+    }
+
+
+def archive_previous(args, launches, stopped):
+    saved = args.output / "prior-runs"
+    saved.mkdir()
+    observed_at = utc()
+    continuity = {}
+    for name, launch in launches.items():
+        platform = launch["platform"]
+        if platform != name + "-x86" or launch["duration_seconds"] != 86400:
+            raise ValueError(f"Invalid launch evidence for {platform}")
+        source = args.previous / (platform + ".json")
+        result_status = None
+        if source.is_file():
+            result = read_json(source)
+            result_status = result["status"]
+            if (result_status not in ("passed", "failed", "running") or result["requested_seconds"] != 86400
+                    or result["platform"] != platform or result["component_sha256"] != launch["component_sha256"]):
+                raise ValueError(f"Mismatched runner evidence for {platform}")
+            shutil.copy2(source, saved / source.name)
+        for suffix in (".log", "-pawn.log", "-rss.jsonl"):
+            evidence = args.previous / (platform + suffix)
+            shutil.copy2(evidence, saved / evidence.name)
+        shutil.copy2(args.previous / (name + "-launch.json"), saved / (name + "-launch.json"))
+        samples = [json.loads(line)["elapsed_seconds"] for line in
+                   (saved / (platform + "-rss.jsonl")).read_text(encoding="utf-8").splitlines()]
+        gaps = [later - earlier for earlier, later in zip(samples, samples[1:])]
+        disposition = result_status
+        if result_status in (None, "running"):
+            if not samples:
+                raise ValueError(f"Missing recorded samples for {platform}")
+            interrupted = interrupted_disposition(saved, launch, result_status, stopped[platform], observed_at)
+            write_json(saved / (platform + "-interrupted.json"), interrupted)
+            disposition = interrupted["status"]
+        continuity[platform] = {"reported_status": result_status, "disposition": disposition,
+                               "samples": len(samples),
+                               "maximum_sampling_gap_seconds": max(gaps, default=None),
+                               "nonmonotonic_samples": sum(gap <= 0 for gap in gaps)}
+    write_json(saved / "audit-snapshot.json", {
+        "format": PRIOR_AUDIT_FORMAT, "observed_utc": observed_at,
+        "processes": stopped, "continuity": continuity,
+        "files": {file.name: hashlib.sha256(file.read_bytes()).hexdigest()
+                  for file in sorted(saved.iterdir()) if file.is_file()},
+    })
+    return saved
+
+
 def wait_for_previous(args, host, report):
     launches = {name: read_json(args.previous / (name + "-launch.json")) for name in ("windows", "linux")}
     starts = {name: datetime.fromisoformat(record["start_utc"]) for name, record in launches.items()}
@@ -93,42 +178,23 @@ def wait_for_previous(args, host, report):
     report("waiting_for_previous_runs", deadline_utc=deadline.isoformat())
     while True:
         windows = host.earlier_process_active(launches["windows"]["pid"], starts["windows"])
-        linux = capture("docker", "inspect", "--format", "{{.State.Status}}", launches["linux"]["container"])
-        if not windows and linux not in ("running", "restarting", "paused"):
-            break
+        linux = json.loads(capture("docker", "inspect", "--format", "{{json .State}}",
+                                   launches["linux"]["container"]))
+        observed_start = datetime.fromisoformat(linux["StartedAt"])
+        if abs((observed_start - starts["linux"]).total_seconds()) >= 10:
+            raise ValueError("The earlier Linux container start does not match its launch evidence")
+        if not windows and linux["Status"] in ("exited", "dead") and linux["Running"] is False:
+            if not host.temporary_server_active():
+                return archive_previous(args, launches, {
+                    "windows-x86": {"pid": launches["windows"]["pid"], "running": False,
+                                    "temporary_server_running": False},
+                    "linux-x86": {"container": launches["linux"]["container"], "running": False,
+                                  "state": linux["Status"], "exit_code": linux["ExitCode"],
+                                  "oom_killed": linux["OOMKilled"], "finished_utc": linux["FinishedAt"]},
+                })
         if datetime.now(timezone.utc) >= deadline:
             raise RuntimeError("An earlier process remains active after its qualification window")
         time.sleep(60)
-
-    saved = args.output / "prior-runs"
-    saved.mkdir()
-    continuity = {}
-    for name, launch in launches.items():
-        platform = launch["platform"]
-        source = args.previous / (platform + ".json")
-        try:
-            result = read_json(source)
-        except FileNotFoundError as exc:
-            raise ValueError(f"Missing terminal evidence for {platform}") from exc
-        if (result["status"] not in ("passed", "failed") or result["requested_seconds"] != 86400
-                or result["platform"] != platform or result["component_sha256"] != launch["component_sha256"]):
-            raise ValueError(f"Mismatched final evidence for {platform}")
-        for suffix in (".json", ".log", "-pawn.log", "-rss.jsonl"):
-            evidence = args.previous / (platform + suffix)
-            shutil.copyfile(evidence, saved / evidence.name)
-        shutil.copyfile(args.previous / (name + "-launch.json"), saved / (name + "-launch.json"))
-        samples = [json.loads(line)["elapsed_seconds"] for line in
-                   (saved / (platform + "-rss.jsonl")).read_text(encoding="utf-8").splitlines()]
-        gaps = [later - earlier for earlier, later in zip(samples, samples[1:])]
-        continuity[platform] = {"reported_status": result["status"], "samples": len(samples),
-                               "maximum_sampling_gap_seconds": max(gaps, default=None),
-                               "nonmonotonic_samples": sum(gap <= 0 for gap in gaps)}
-    write_json(saved / "audit-snapshot.json", {
-        "observed_utc": utc(), "continuity": continuity,
-        "files": {file.name: hashlib.sha256(file.read_bytes()).hexdigest()
-                  for file in sorted(saved.iterdir()) if file.is_file()},
-    })
-    return saved
 
 
 def quiet_window(host, args, platform):
