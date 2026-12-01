@@ -2,6 +2,11 @@ name: Continuous 24-hour runtime qualification
 
 on:
   workflow_dispatch:
+    inputs:
+      candidate_commit:
+        description: Exact audited candidate commit
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -22,3 +27,4 @@ jobs:
       platform: ${{ matrix.platform }}
       runner: ${{ matrix.runner }}
       soak_seconds: 86400
+      expected_commit: ${{ inputs.candidate_commit }}

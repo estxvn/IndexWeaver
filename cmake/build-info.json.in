@@ -1,7 +1,13 @@
 {
   "project": "@PROJECT_NAME@",
   "version": "@PROJECT_VERSION@",
+  "source_commit": "@OMP_INDEX_SOURCE_COMMIT@",
   "source_overrides": @OMP_INDEX_SOURCE_OVERRIDES@,
+  "toolchain": {
+    "cxx_id": "@CMAKE_CXX_COMPILER_ID@",
+    "cxx_version": "@CMAKE_CXX_COMPILER_VERSION@",
+    "cmake_version": "@CMAKE_VERSION@"
+  },
   "dependencies": {
     "open.mp-sdk": "@OMP_INDEX_SDK_REVISION@",
     "compiler": "@OMP_INDEX_PAWN_REVISION@",

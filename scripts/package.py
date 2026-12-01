@@ -60,16 +60,20 @@ def build_zip(stage, platform, output):
     paths = {path.relative_to(stage).as_posix(): path for path in stage.rglob("*") if path.is_file()}
     paths.pop("manifest.json", None)
     build = verify_contents(lambda path: paths[path].read_bytes(), set(paths), platform)
+    commit = git("rev-parse", "HEAD")
+    dirty = bool(git("status", "--porcelain=v1", "--untracked-files=normal"))
+    if build.get("source_commit") and (build["source_commit"] != commit or dirty):
+        raise ValueError("A stamped candidate must be packaged from its exact clean source commit")
     manifest = build | {
         "platform": platform,
-        "commit": git("rev-parse", "HEAD"),
-        "worktree_dirty": bool(git("status", "--porcelain")),
+        "commit": commit,
+        "worktree_dirty": dirty,
         "files": {name: sha256(path) for name, path in sorted(paths.items())},
     }
     output.mkdir(parents=True, exist_ok=True)
     name = f"omp-index-{build['version']}-{platform}.zip"
     destination = output / name
-    stamp = time.gmtime(max(int(git("show", "-s", "--format=%ct", "HEAD")), 315532800))[:6]
+    stamp = time.gmtime(max(int(git("show", "-s", "--format=%ct", commit)), 315532800))[:6]
     with zipfile.ZipFile(destination, "w") as archive:
         for path in sorted(set(paths) | {"manifest.json"}):
             info = zipfile.ZipInfo(path, stamp)

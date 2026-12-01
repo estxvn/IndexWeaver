@@ -46,6 +46,29 @@ function(omp_index_target target)
 endfunction()
 
 include(cmake/Dependencies.cmake)
+set(OMP_INDEX_SOURCE_COMMIT "" CACHE STRING "Bind candidate metadata to a clean Git revision")
+if(OMP_INDEX_SOURCE_COMMIT)
+    string(LENGTH "${OMP_INDEX_SOURCE_COMMIT}" source_commit_length)
+    if(NOT source_commit_length EQUAL 40 OR NOT OMP_INDEX_SOURCE_COMMIT MATCHES "^[0-9a-f]+$")
+        message(FATAL_ERROR "OMP_INDEX_SOURCE_COMMIT must be a full lowercase Git commit ID")
+    endif()
+    find_package(Git REQUIRED)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE checked_out_commit
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" status --porcelain=v1 --untracked-files=normal
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE source_changes
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY)
+    if(NOT checked_out_commit STREQUAL OMP_INDEX_SOURCE_COMMIT OR source_changes)
+        message(FATAL_ERROR "Candidate provenance requires the exact requested commit and a clean checkout")
+    endif()
+endif()
 configure_file(cmake/version.hpp.in generated/omp_index/version.hpp @ONLY)
 configure_file(cmake/build-info.json.in build-info.json @ONLY)
 

@@ -49,6 +49,8 @@ Build clean platform packages from one exact commit and record component, compil
 
 The final workload exercises short-lived slots, persistent representative pair indexes, a large group, reassignments, mixed reads and writes, pagination, reserve and shrink. It records integrity checks, operation counts, throughput and timing intervals, resident memory samples and component-requested memory where exposed. The measured window must run continuously for at least 86,400 monotonic seconds on each platform and end with expected integrity and graceful shutdown markers. A short smoke run or an interrupted run records its actual coverage.
 
+The six-second Linux x86 preflight used the earlier 1:N package with the new workload. It exercised 16,851 modeled operations, 472 cross-kind slot reuses, 472 movements and one capacity cycle. The verifier passed seven checks, including rejection of short qualification, missing measurements, stalled callbacks and package mismatch. See the [strict runner instructions](omp-index-v2-qualification.md) and the [preflight evidence](measurements/qualification-preflight/linux-x86-mixed-six-seconds.json).
+
 | Evidence | Current status |
 | --- | --- |
 | Earlier pair-only continuous runs | In progress, original binaries and evidence retained. |

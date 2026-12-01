@@ -1,0 +1,116 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+from qualification_evidence import exact_package, rss_summary, verify_workload
+
+
+def sample_line(elapsed_ms, ticks, checks, gap_ms):
+    capacity = ticks // 256 + (ticks > 0)
+    operations = 216 * ticks + 4107 * capacity
+    return ("idx-qualification: sample "
+            f"elapsed_ms={elapsed_ms} ticks={ticks} operations={operations} "
+            f"moves={ticks * 8} reuses={ticks * 8} capacity={capacity} checks={checks} "
+            f"hot=24576 tick_ms=2 gap_ms={gap_ms} pairs_bytes=589824 groups_bytes=1900656")
+
+
+def workload(duration, interval, last_gap=100):
+    lines = ["idx-qualification: begin profile=1 pair_rows=16384 group_rows=32768 "
+             "tick_ms=100 sample_ms=60000", sample_line(0, 0, 1, 0)]
+    milestones = list(range(interval, duration, interval)) + [duration]
+    for checks, elapsed in enumerate(milestones, start=2):
+        lines.append(sample_line(elapsed * 1000, elapsed * 10 - 1, checks,
+                                 last_gap if elapsed == duration else 101))
+    ticks = duration * 10 - 1
+    operations = 216 * ticks + 4107 * (ticks // 256 + 1)
+    lines.append(f"idx-runtime: soak complete seconds={duration} operations={operations}")
+    return "\n".join(lines)
+
+
+def process_samples(seconds):
+    epoch = 1_800_000_000_000_000_000
+    monotonic = 1_000_000_000
+    span = seconds * 1_000_000_000
+    process = {
+        "monotonic_started_ns": monotonic, "monotonic_ended_ns": monotonic + span,
+        "epoch_started_ns": epoch, "epoch_ended_ns": epoch + span, "monotonic_elapsed_ns": span,
+    }
+    samples = [
+        {"elapsed_seconds": elapsed, "bytes": 64000000, "epoch_ns": epoch + elapsed * 1_000_000_000,
+         "monotonic_ns": monotonic + elapsed * 1_000_000_000}
+        for elapsed in range(1, seconds, 15)
+    ]
+    return {"process": process, "rss_samples": samples}
+
+
+class ContinuityTests(unittest.TestCase):
+    def test_continuous_24_hours(self):
+        result = process_samples(86428)
+        verify_workload(workload(86400, 60), 86400, result, qualification=True)
+        self.assertEqual(result["workload"]["elapsed_seconds"], 86400)
+        self.assertEqual(len(result["workload"]["samples"]), 1441)
+        self.assertEqual(result["memory"]["median_change_bytes"], 0)
+
+    def test_short_run_is_only_a_smoke(self):
+        result = process_samples(30)
+        verify_workload(workload(6, 60), 6, result, qualification=False)
+        with self.assertRaisesRegex(ValueError, "at least 24"):
+            verify_workload(workload(6, 60), 6, result, qualification=True)
+
+    def test_wall_time_cannot_cover_a_workload_gap(self):
+        result = process_samples(86428)
+        with self.assertRaisesRegex(ValueError, "heartbeat coverage"):
+            verify_workload(workload(86400, 90), 86400, result, qualification=True)
+
+    def test_stalled_callback_fails(self):
+        result = process_samples(86428)
+        with self.assertRaisesRegex(ValueError, "callback continuity"):
+            verify_workload(workload(86400, 60, last_gap=20000), 86400, result,
+                            qualification=True)
+
+    def test_rss_gap_fails(self):
+        result = process_samples(600)
+        del result["rss_samples"][8:13]
+        with self.assertRaisesRegex(ValueError, "monotonic RSS observation gap"):
+            rss_summary(result["rss_samples"], result["process"])
+
+    def test_epoch_gap_fails_even_with_normal_monotonic_samples(self):
+        result = process_samples(600)
+        result["process"]["epoch_ended_ns"] += 90 * 1_000_000_000
+        for sample in result["rss_samples"][10:]:
+            sample["epoch_ns"] += 90 * 1_000_000_000
+        with self.assertRaisesRegex(ValueError, "epoch RSS observation gap"):
+            rss_summary(result["rss_samples"], result["process"])
+
+
+class ProvenanceTests(unittest.TestCase):
+    def test_rejects_mixed_stage_and_source_revisions(self):
+        expected = "8" * 40
+        with tempfile.TemporaryDirectory() as temporary:
+            stage = Path(temporary) / "stage"
+            stage.mkdir()
+            (stage / "data").write_bytes(b"")
+            package = Path(temporary) / "candidate.zip"
+            manifest = {
+                "source_commit": expected, "commit": expected, "worktree_dirty": False,
+                "files": {"data": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+            }
+            raw = json.dumps(manifest).encode()
+            (stage / "manifest.json").write_bytes(raw)
+            with zipfile.ZipFile(package, "w") as archive:
+                archive.writestr("manifest.json", raw)
+            with patch("qualification_evidence.verify_zip") as verifier:
+                self.assertEqual(exact_package(package, stage, "linux-x86", expected)["source_commit"], expected)
+                verifier.assert_called_once_with(package, "linux-x86")
+                with self.assertRaisesRegex(ValueError, "requested clean Git commit"):
+                    exact_package(package, stage, "linux-x86", "9" * 40)
+                (stage / "data").write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "staged payload differs"):
+                    exact_package(package, stage, "linux-x86", expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

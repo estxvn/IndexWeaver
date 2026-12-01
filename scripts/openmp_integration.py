@@ -2,9 +2,11 @@
 
 import argparse
 import ctypes
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import platform as host_platform
 import re
 import shutil
 import socket
@@ -17,6 +19,27 @@ import zipfile
 
 from download_runtime import VERSION, check, sha256
 from package import PLATFORMS, require_x86
+from qualification_evidence import MINIMUM_SECONDS, RSS_INTERVAL_SECONDS, exact_package, verify_workload
+
+
+LIMITS = {
+    "max_slots": 1024,
+    "max_registries_per_amx": 128,
+    "max_pairs_per_registry": 1048576,
+    "max_total_pairs": 2097152,
+    "max_batch_rows": 4096,
+    "max_requested_bytes": 134217728,
+}
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def write_evidence(path, result):
+    partial = path.with_name(path.name + ".tmp")
+    partial.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    partial.replace(path)
 
 
 def resident_bytes(process):
@@ -82,6 +105,7 @@ def compile_examples(args, server_directory, temporary):
         if not (examples / filename).is_file():
             raise ValueError(f"Missing runtime fixture {filename}")
     compiler_log = args.evidence.with_name(f"{args.evidence.stem}-pawn.log")
+    hashes = {}
     with compiler_log.open("w", encoding="utf-8") as log:
         for number, source in enumerate(sorted(examples.rglob("*.pwn"))):
             relative = source.relative_to(examples).as_posix()
@@ -98,6 +122,8 @@ def compile_examples(args, server_directory, temporary):
             magic = output.read_bytes()[:6]
             if len(magic) != 6 or struct.unpack_from("<H", magic, 4)[0] != 0xF1E0:
                 raise ValueError(f"Expected 32-bit AMX cells in {relative}")
+            hashes[relative] = {"source_sha256": sha256(source), "amx_sha256": sha256(output)}
+    return hashes
 
 
 def loopback_port():
@@ -107,11 +133,15 @@ def loopback_port():
 
 
 def run_server(server, args, result):
-    started = time.monotonic()
+    started = time.monotonic_ns()
     log = args.evidence.with_suffix(".log")
     memory_log = args.evidence.with_name(f"{args.evidence.stem}-rss.jsonl")
     result["rss_log"] = memory_log.name
-    sample_period = 15 if args.duration >= 600 else 1
+    sample_period = RSS_INTERVAL_SECONDS if args.duration >= 600 else 1
+    result["process"] = {"started_utc": utc_now(), "monotonic_started_ns": started,
+                         "epoch_started_ns": time.time_ns(),
+                         "rss_interval_seconds": sample_period}
+    write_evidence(args.evidence, result)
     with log.open("w", encoding="utf-8") as output, memory_log.open("w", encoding="utf-8", buffering=1) as samples:
         process = subprocess.Popen(
             [str(server)], cwd=server.parent, stdin=subprocess.DEVNULL,
@@ -120,10 +150,13 @@ def run_server(server, args, result):
         )
         try:
             while process.poll() is None:
-                elapsed = time.monotonic() - started
+                sampled_at = time.monotonic_ns()
+                elapsed = (sampled_at - started) / 1e9
                 if elapsed > args.duration + 120:
                     raise TimeoutError("Runtime did not complete the requested workload")
-                sample = {"elapsed_seconds": round(elapsed, 3), "bytes": resident_bytes(process)}
+                sample = {"elapsed_seconds": round(elapsed, 3), "monotonic_ns": sampled_at,
+                          "epoch_ns": time.time_ns(),
+                          "bytes": resident_bytes(process)}
                 samples.write(json.dumps(sample) + "\n")
                 result["rss_samples"].append(sample)
                 try:
@@ -134,7 +167,11 @@ def run_server(server, args, result):
             if process.poll() is None:
                 process.kill()
                 process.wait(timeout=20)
-            result["elapsed_seconds"] = round(time.monotonic() - started, 3)
+            finished = time.monotonic_ns()
+            result["process"].update(ended_utc=utc_now(), monotonic_ended_ns=finished,
+                                     epoch_ended_ns=time.time_ns(),
+                                     monotonic_elapsed_ns=finished - started)
+            result["elapsed_seconds"] = round((finished - started) / 1e9, 3)
             result["server_exit_code"] = process.returncode
     return log.read_text(encoding="utf-8", errors="replace")
 
@@ -157,13 +194,7 @@ def verify_log(output, args, result):
     if args.verify_duplicate_uid and not re.search(r"conflicting UID\s+66a7b41ca0d8f3cf", output, re.IGNORECASE):
         raise ValueError("The official loader did not log the expected duplicate UID")
     if args.duration:
-        runs = re.findall(r"idx-runtime: soak complete seconds=(\d+) operations=(\d+)", output)
-        if len(runs) != 1:
-            raise ValueError("Missing sustained workload confirmation")
-        elapsed, operations = map(int, runs[0])
-        if elapsed < args.duration or result["elapsed_seconds"] < args.duration or operations < 1:
-            raise ValueError("Sustained workload did not meet the observed elapsed time and operation criteria")
-        result["workload"] = {"elapsed_seconds": elapsed, "operations": operations}
+        verify_workload(output, args.duration, result, args.qualification)
 
 
 def main():
@@ -173,11 +204,24 @@ def main():
     parser.add_argument("--pawncc", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--duration", type=int, default=0, help="Seconds of sustained work after two GMX cycles")
+    parser.add_argument("--qualification", action="store_true",
+                        help="Require at least 24 hours and exact verified candidate provenance")
+    parser.add_argument("--package", type=Path, help="Verified candidate ZIP matching the extracted stage")
+    parser.add_argument("--expected-commit", help="Exact clean source commit for the candidate")
     parser.add_argument("--verify-duplicate-uid", action="store_true",
                         help="Probe official loader collision detection with a second copy of the component")
     args = parser.parse_args()
     if not 0 <= args.duration <= 259200:
         parser.error("duration must be in 0..259200 seconds")
+    if args.qualification and (args.duration < MINIMUM_SECONDS or not args.package
+                               or not re.fullmatch("[0-9a-f]{40}", args.expected_commit or "")
+                               or args.verify_duplicate_uid):
+        parser.error("Qualification requires at least 86400 seconds, --package, a full "
+                     "--expected-commit, and a single installed component")
+    if not args.qualification and (args.package or args.expected_commit):
+        parser.error("--package and --expected-commit require --qualification")
+    if args.duration >= MINIMUM_SECONDS and not args.qualification:
+        parser.error("Runs of 24 hours or longer require --qualification")
     args.stage = args.stage.resolve()
     args.pawncc = args.pawncc.resolve()
     args.evidence = args.evidence.resolve()
@@ -186,23 +230,32 @@ def main():
     binary = PLATFORMS[platform]
     component = args.stage / "components" / binary
     result = {
-        "status": "failed",
+        "status": "running",
         "platform": platform,
+        "host": {"system": host_platform.system(), "release": host_platform.release(),
+                 "machine": host_platform.machine(), "cpu_count": os.cpu_count(),
+                 "python": host_platform.python_version()},
         "runtime_version": VERSION,
         "requested_seconds": args.duration,
+        "qualification_requested": args.qualification,
         "duplicate_uid_probe": args.verify_duplicate_uid,
         "rss_samples": [],
     }
     try:
+        if args.qualification:
+            result.update(exact_package(args.package, args.stage, platform, args.expected_commit))
         result["runtime_sha256"] = check(args.archive, platform)
         result["component_sha256"] = sha256(component)
         result["pawncc_sha256"] = sha256(args.pawncc)
+        result["runner_sha256"] = sha256(Path(__file__))
+        result["evidence_validator_sha256"] = sha256(Path(__file__).with_name("qualification_evidence.py"))
         require_x86(component.read_bytes(), platform)
         # The x86 runtime uses 32-bit filesystem calls. Keep its working
         # tree on the OS temporary volume even when evidence is bind-mounted.
         with tempfile.TemporaryDirectory(prefix="omp-index-runtime-") as dirname:
             temporary = Path(dirname).resolve()
             server = unpack_verified(args.archive, platform, temporary)
+            result["runtime_executable_sha256"] = sha256(server)
             for directory in ("gamemodes", "filterscripts", "scriptfiles", "components"):
                 (server.parent / directory).mkdir(exist_ok=True)
             target = server.parent / "components" / binary
@@ -211,7 +264,8 @@ def main():
                 raise ValueError("Runtime component bytes differ from the installed candidate")
             if args.verify_duplicate_uid:
                 shutil.copy2(target, target.with_stem("omp-index-duplicate"))
-            compile_examples(args, server.parent, temporary)
+            result["pawn_inputs"] = compile_examples(args, server.parent, temporary)
+            result["include_sha256"] = sha256(args.stage / "include" / "omp_index.inc")
             config = {
                 "name": "omp-index isolated integration",
                 "announce": False,
@@ -219,16 +273,23 @@ def main():
                 "network": {"bind": "127.0.0.1", "port": loopback_port()},
                 "artwork": {"enable": False},
                 "rcon": {"enable": False},
+                "omp_index": LIMITS,
                 "pawn": {"main_scripts": ["runtime_mode 1"], "side_scripts": ["filterscripts/runtime_survivor"], "legacy_plugins": []},
             }
-            (server.parent / "config.json").write_text(json.dumps(config), encoding="utf-8")
+            config_path = server.parent / "config.json"
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            result["configuration"] = config
+            result["configuration_sha256"] = sha256(config_path)
             verify_log(run_server(server, args, result), args, result)
             result["status"] = "passed"
-    except (OSError, ValueError, subprocess.SubprocessError, tarfile.TarError, zipfile.BadZipFile) as error:
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError, tarfile.TarError, zipfile.BadZipFile,
+            KeyboardInterrupt) as error:
         result["error"] = str(error)
         raise SystemExit(str(error)) from error
     finally:
-        args.evidence.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        if result["status"] == "running":
+            result["status"] = "failed"
+        write_evidence(args.evidence, result)
     print(f"Verified {platform} {VERSION}; evidence at {args.evidence}")
 
 

@@ -250,57 +250,13 @@ public IndexFixtureStep()
 }
 
 #if IDX_RUNTIME_SECONDS > 0
-new g_Soak[IDX_HANDLE_CELLS], g_SoakGroups[IDX_HANDLE_CELLS];
-new g_Start, g_Operations, g_NextSample = 60000;
-forward IndexFixtureSoak();
-public IndexFixtureSoak()
-{
-    new elapsed = GetTickCount() - g_Start;
-    if (elapsed >= 1000 * IDX_RUNTIME_SECONDS)
-    {
-        printf("idx-runtime: soak complete seconds=%d operations=%d", elapsed / 1000, g_Operations);
-        print("idx-runtime: complete");
-        SendRconCommand("exit");
-        return 1;
-    }
-    new ids[] = {-1, 1, 2, 3}, indices[] = {1, 2, 3, 4};
-    for (new i = 0; i < 32; ++i)
-    {
-        new failed, found;
-        REQUIRE(idx_create(IDX_BIJECTIVE, g_Soak) == IDX_OK);
-        REQUIRE(idx_set_many(g_Soak, 4, ids, sizeof ids, indices, sizeof indices, failed) == IDX_OK);
-        REQUIRE(idx_get_id(g_Soak, 1, found) == IDX_OK && found == -1);
-        REQUIRE(idx_set(g_Soak, -1, 0) == IDX_OK);
-        REQUIRE(idx_remove_many(g_Soak, 4, ids, sizeof ids, failed) == IDX_OK);
-        REQUIRE(idx_destroy(g_Soak) == IDX_OK);
-        REQUIRE(idx_validate(g_Soak) == IDX_ERROR_INVALID_HANDLE);
-
-        new members[2], written, total;
-        REQUIRE(idx_group_create(g_SoakGroups) == IDX_OK);
-        REQUIRE(idx_group_set(g_SoakGroups, -1, -50) == IDX_OK);
-        REQUIRE(idx_group_set(g_SoakGroups, 1, -50) == IDX_OK);
-        REQUIRE(idx_group_set(g_SoakGroups, -1, -51, IDX_UPDATE_ONLY) == IDX_OK);
-        REQUIRE(idx_group_read(g_SoakGroups, -50, 0, members, sizeof members, written, total) == IDX_OK);
-        REQUIRE(written == 1 && total == 1 && members[0] == 1);
-        REQUIRE(idx_remove(g_SoakGroups, 1) == IDX_OK);
-        REQUIRE(idx_destroy(g_SoakGroups) == IDX_OK);
-        REQUIRE(idx_validate(g_SoakGroups) == IDX_ERROR_INVALID_HANDLE);
-        g_Operations += 15;
-    }
-    if (elapsed >= g_NextSample)
-    {
-        printf("idx-runtime: soak elapsed=%d operations=%d", elapsed, g_Operations);
-        g_NextSample += 60000;
-    }
-    return 1;
-}
+#include "runtime_qualification.inc"
 #endif
 
 stock IndexFinish()
 {
 #if IDX_RUNTIME_SECONDS > 0
-    g_Start = GetTickCount();
-    REQUIRE(SetTimer("IndexFixtureSoak", 100, true));
+    REQUIRE(StartQualification());
 #else
     print("idx-runtime: complete");
     SendRconCommand("exit");

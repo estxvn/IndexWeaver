@@ -41,7 +41,7 @@ The two continuous 86,400-second runs of the earlier pair-only nucleus started o
 
 ## Reproduce
 
-The [README](../README.md#build-and-test) documents the build flags and CMake target options. Use the package and official archive with `scripts/openmp_integration.py`. It verifies actual group and pair native behavior, AMX isolation, preserved filterscript ownership, two GMXs, slot reuse and clean shutdown. Pass `--duration 86400` for the continuous workload on the final binary. Review the [qualification workflow](../.github/workflows/qualify.yml) for both native platforms.
+The [README](../README.md#build-and-test) documents the build flags and CMake target options. Use the package and official archive with `scripts/openmp_integration.py`. It verifies actual group and pair native behavior, AMX isolation, preserved filterscript ownership, two GMXs, slot reuse and clean shutdown. The [continuous qualification instructions](omp-index-v2-qualification.md) give the exact commit, verified package and continuity parameters required for the final 24-hour runs on both native platforms.
 
 Use `omp_index_stress --stage-fixture` for bidirectional staging and `omp_index_stress --group-stage hot` or `--group-stage singletons` for group staging. To reproduce the sanitizer and fuzz smoke, configure Clang with `OMP_INDEX_BUILD_COMPONENT=OFF`, `OMP_INDEX_BUILD_PAWN_TESTS=ON`, `OMP_INDEX_BUILD_FUZZERS=ON` and `OMP_INDEX_SANITIZERS=ON`. Run CTest with `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1` and `UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1`. Run `omp_index_fuzz`, `omp_index_groups_fuzz` and `omp_index_amx_fuzz` with `-runs=50000 -max_len=1024 -seed=812833`.
 
