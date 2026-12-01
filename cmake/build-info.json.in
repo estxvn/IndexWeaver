@@ -1,0 +1,13 @@
+{
+  "project": "@PROJECT_NAME@",
+  "version": "@PROJECT_VERSION@",
+  "source_overrides": @OMP_INDEX_SOURCE_OVERRIDES@,
+  "dependencies": {
+    "open.mp-sdk": "@OMP_INDEX_SDK_REVISION@",
+    "compiler": "@OMP_INDEX_PAWN_REVISION@",
+    "glm": "@OMP_INDEX_GLM_REVISION@",
+    "robin-hood-hashing": "@OMP_INDEX_ROBIN_HOOD_REVISION@",
+    "span-lite": "@OMP_INDEX_SPAN_LITE_REVISION@",
+    "string-view-lite": "@OMP_INDEX_STRING_VIEW_LITE_REVISION@"
+  }
+}

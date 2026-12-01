@@ -1,183 +1,145 @@
-cmake_minimum_required(VERSION 3.19...3.28)
+cmake_minimum_required(VERSION 3.25)
+project(omp-index VERSION 2.0.0 LANGUAGES C CXX)
 
-project(IndexWeaver
-    LANGUAGES C CXX
-    VERSION 1.0.0
-    DESCRIPTION "Lightweight in-memory index registry plugin for open.mp"
-)
-
-# ==============================================================================
-# Global Configuration
-# ==============================================================================
-include(GNUInstallDirs)
-include(CTest)
-include(CheckIPOSupported)
-
-# Export compile commands for tooling (clangd, intellisense)
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-
-# Default to Release build if not specified
-if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
-    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Choose the type of build." FORCE)
-    set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release" "MinSizeRel" "RelWithDebInfo")
-endif()
-
-# Modern C++ standards
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
-# ==============================================================================
-# Main Target: IndexWeaver Plugin
-# ==============================================================================
-add_library(IndexWeaver SHARED
-    src/main.cpp
-    src/mapper_store.cpp
-    src/natives.cpp
-)
+option(OMP_INDEX_BUILD_COMPONENT "Build the Windows/Linux x86 open.mp component" ON)
+option(OMP_INDEX_BUILD_TESTS "Build and run standalone core tests" ON)
+option(OMP_INDEX_BUILD_PAWN_TESTS "Build Pawn boundary tests using the pinned AMX headers" ${OMP_INDEX_BUILD_COMPONENT})
+option(OMP_INDEX_BUILD_BENCHMARKS "Build the storage comparison benchmark" OFF)
+option(OMP_INDEX_BUILD_FUZZERS "Build Clang libFuzzer targets" OFF)
+option(OMP_INDEX_SANITIZERS "Enable Linux AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
-# Create an alias for modern namespace consumption (e.g., add_subdirectory integration)
-add_library(IndexWeaver::IndexWeaver ALIAS IndexWeaver)
-
-# Output configuration tailored for open.mp plugins
-set_target_properties(IndexWeaver PROPERTIES
-    OUTPUT_NAME "IndexWeaver"
-    PREFIX "" # Plugins are not prefixed with 'lib' in open.mp
-    C_VISIBILITY_PRESET hidden
-    CXX_VISIBILITY_PRESET hidden
-    VISIBILITY_INLINES_HIDDEN ON
-)
-
-# ==============================================================================
-# Dependencies & Includes
-# ==============================================================================
-target_include_directories(IndexWeaver PRIVATE
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
-)
-
-# Mark third-party libraries as SYSTEM to suppress their compiler warnings
-target_include_directories(IndexWeaver SYSTEM PRIVATE
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lib/sdk/include>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lib/sdk/lib/glm>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lib/sdk/lib/robin-hood-hashing/src/include>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lib/sdk/lib/span-lite/include>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lib/sdk/lib/string-view-lite/include>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lib>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lib/compiler/source>
-)
-
-if(NOT WIN32)
-    target_include_directories(IndexWeaver SYSTEM PRIVATE
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lib/compiler/source/linux>
-    )
+if(OMP_INDEX_BUILD_COMPONENT)
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles("#if !defined(__i386__) && !defined(_M_IX86)\n#error x86 required\n#endif\nint main() {}" OMP_INDEX_TARGET_IS_X86)
+    if(NOT OMP_INDEX_TARGET_IS_X86 OR NOT (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+        message(FATAL_ERROR "The component targets Windows and Linux x86. Use -A Win32 or Linux -m32, or set OMP_INDEX_BUILD_COMPONENT=OFF for the standalone engine.")
+    endif()
+endif()
+if(OMP_INDEX_BUILD_FUZZERS AND (NOT OMP_INDEX_SANITIZERS OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
+    message(FATAL_ERROR "Fuzzers require Clang and OMP_INDEX_SANITIZERS=ON.")
+endif()
+if(OMP_INDEX_SANITIZERS AND (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU"))
+    message(FATAL_ERROR "This sanitizer configuration requires Linux GCC or Clang.")
 endif()
 
-target_compile_definitions(IndexWeaver PRIVATE
-    HAVE_STDINT_H=1
-    HAVE_ALLOCA_H=0
-    PAWN_CELL_SIZE=32
-    GLM_FORCE_QUAT_DATA_WXYZ
-    NOMINMAX
-    nssv_CONFIG_SELECT_STRING_VIEW=nssv_STRING_VIEW_NONSTD
-    span_CONFIG_SELECT_SPAN=span_SPAN_NONSTD
-)
-
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "(x86)|(X86)|(amd64)|(AMD64)")
-    target_compile_definitions(IndexWeaver PRIVATE GLM_FORCE_SSE2)
-else()
-    target_compile_definitions(IndexWeaver PRIVATE GLM_FORCE_NEON)
-endif()
-
-# ==============================================================================
-# Compiler Flags & Diagnostics
-# ==============================================================================
 if(MSVC)
-    target_compile_options(IndexWeaver PRIVATE 
-        /W4 
-        /permissive- 
-        /Zc:__cplusplus # Correctly report __cplusplus macro
-    )
-    # Statically link runtime to avoid missing VCRUNTIME DLLs on host servers
-    set_property(TARGET IndexWeaver PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-else()
-    target_compile_options(IndexWeaver PRIVATE 
-        -Wall 
-        -Wextra 
-        -Wpedantic 
-        -Wshadow      # Warn if local variable shadows another
-        -Wconversion  # Warn on implicit conversions that may alter a value
-    )
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-# ==============================================================================
-# Linker & Optimizations
-# ==============================================================================
-check_ipo_supported(RESULT ipo_supported OUTPUT ipo_output)
-if(ipo_supported)
-    set_target_properties(IndexWeaver PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
-endif()
-
-if(MINGW)
-    target_link_options(IndexWeaver PRIVATE
-        "-static-libgcc"
-        "-static-libstdc++"
-        "-Wl,-Bstatic" "-lwinpthread" "-Wl,-Bdynamic"
-    )
-endif()
-
-# ==============================================================================
-# Testing & Benchmarking
-# ==============================================================================
-option(INDEX_WEAVER_BUILD_TESTS "Build IndexWeaver tests and benchmarks" OFF)
-
-if(BUILD_TESTING AND INDEX_WEAVER_BUILD_TESTS)
-    # 1. Unit Tests
-    add_executable(IndexWeaverTests 
-        tests/test_store.cpp 
-        src/mapper_store.cpp
-    )
-
-    target_include_directories(IndexWeaverTests PRIVATE
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
-    )
-    target_include_directories(IndexWeaverTests SYSTEM PRIVATE
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lib/sdk/lib/robin-hood-hashing/src/include>
-    )
-
+function(omp_index_target target)
     if(MSVC)
-        set_property(TARGET IndexWeaverTests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_compile_options(${target} PRIVATE /W4 /permissive- /Zc:__cplusplus)
+        target_compile_definitions(${target} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
     endif()
+    if(OMP_INDEX_SANITIZERS)
+        target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+    endif()
+endfunction()
 
-    add_test(NAME UnitTests COMMAND IndexWeaverTests)
+include(cmake/Dependencies.cmake)
+configure_file(cmake/version.hpp.in generated/omp_index/version.hpp @ONLY)
+configure_file(cmake/build-info.json.in build-info.json @ONLY)
 
-    # 2. Stress Test / Benchmark
-    add_executable(IndexWeaverStress 
-        tests/test_stress.cpp 
-        src/mapper_store.cpp
-    )
+set(omp_index_core_sources src/core/index.cpp src/core/registry.cpp)
+add_library(omp_index_core STATIC ${omp_index_core_sources})
+add_library(omp_index::core ALIAS omp_index_core)
+target_include_directories(omp_index_core PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set_target_properties(omp_index_core PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+omp_index_target(omp_index_core)
 
-    target_include_directories(IndexWeaverStress PRIVATE
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
-    )
-    target_include_directories(IndexWeaverStress SYSTEM PRIVATE
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/lib/sdk/lib/robin-hood-hashing/src/include>
-    )
-
-    if(MSVC)
-        set_property(TARGET IndexWeaverStress PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-        # Force aggressive optimization for the benchmark target even if built under Debug mode logic
-        target_compile_options(IndexWeaverStress PRIVATE /O2)
+if(OMP_INDEX_BUILD_COMPONENT OR OMP_INDEX_BUILD_PAWN_TESTS)
+    add_library(omp_index_pawn_headers INTERFACE)
+    target_include_directories(omp_index_pawn_headers SYSTEM INTERFACE "${pawn_SOURCE_DIR}/source")
+    target_compile_definitions(omp_index_pawn_headers INTERFACE PAWN_CELL_SIZE=32 HAVE_STDINT_H=1)
+    if(WIN32)
+        target_compile_definitions(omp_index_pawn_headers INTERFACE HAVE_ALLOCA_H=0)
+    else()
+        target_include_directories(omp_index_pawn_headers SYSTEM INTERFACE "${pawn_SOURCE_DIR}/source/linux")
     endif()
 endif()
 
-# ==============================================================================
-# Installation Rules
-# ==============================================================================
-install(TARGETS IndexWeaver
-    RUNTIME DESTINATION components
-    LIBRARY DESTINATION components
-    ARCHIVE DESTINATION components
-)
+if(OMP_INDEX_BUILD_COMPONENT)
+    add_subdirectory("${omp_sdk_SOURCE_DIR}" "${omp_sdk_BINARY_DIR}" EXCLUDE_FROM_ALL SYSTEM)
+    add_library(omp-index MODULE src/component.cpp src/pawn/pawn_bridge.cpp)
+    target_link_libraries(omp-index PRIVATE omp_index_core omp_index_pawn_headers OMP-SDK)
+    set_target_properties(omp-index PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_options(omp-index PRIVATE -Wl,--no-undefined)
+    endif()
+    omp_index_target(omp-index)
+    install(TARGETS omp-index LIBRARY DESTINATION components RUNTIME DESTINATION components)
+    install(FILES include/omp_index.inc DESTINATION include)
+    install(FILES LICENSE README.md "${CMAKE_CURRENT_BINARY_DIR}/build-info.json" DESTINATION .)
+    install(DIRECTORY docs/ DESTINATION docs)
+    install(DIRECTORY examples/ DESTINATION examples)
+    install(FILES "${omp_sdk_SOURCE_DIR}/LICENSE.md" DESTINATION licenses/open.mp-sdk)
+    install(FILES "${pawn_SOURCE_DIR}/license.txt" DESTINATION licenses/compiler)
+    install(FILES "${glm_SOURCE_DIR}/copying.txt" DESTINATION licenses/glm)
+    install(FILES "${robin_hood_hashing_SOURCE_DIR}/LICENSE" DESTINATION licenses/robin-hood-hashing)
+    install(FILES "${span_lite_SOURCE_DIR}/LICENSE.txt" DESTINATION licenses/span-lite)
+    install(FILES "${string_view_lite_SOURCE_DIR}/LICENSE.txt" DESTINATION licenses/string-view-lite)
+endif()
 
-install(FILES include/indexweaver.inc DESTINATION include)
-install(FILES README.md LICENSE DESTINATION .)
+if(OMP_INDEX_BUILD_TESTS OR OMP_INDEX_BUILD_PAWN_TESTS)
+    enable_testing()
+    function(omp_index_test target test_name)
+        add_executable(${target} ${ARGN})
+        target_link_libraries(${target} PRIVATE omp_index_core)
+        omp_index_target(${target})
+        add_test(NAME ${test_name} COMMAND ${target})
+        set_tests_properties(${test_name} PROPERTIES TIMEOUT 180)
+    endfunction()
+endif()
+
+if(OMP_INDEX_BUILD_TESTS)
+    omp_index_test(omp_index_tests index tests/test_index.cpp)
+    omp_index_test(omp_index_registry_tests registry tests/test_registry.cpp)
+    omp_index_test(omp_index_stress stress tests/test_stress.cpp)
+    add_test(NAME staged_budget COMMAND omp_index_stress --stage-fixture
+        CONFIGURATIONS Release RelWithDebInfo)
+    set_tests_properties(staged_budget PROPERTIES TIMEOUT 180)
+endif()
+if(OMP_INDEX_BUILD_PAWN_TESTS)
+    omp_index_test(omp_index_pawn_tests pawn_boundary tests/test_pawn.cpp src/pawn/pawn_bridge.cpp)
+    target_link_libraries(omp_index_pawn_tests PRIVATE omp_index_pawn_headers)
+endif()
+if(OMP_INDEX_BUILD_BENCHMARKS)
+    add_executable(omp_index_storage_bench benchmarks/storage.cpp)
+    target_link_libraries(omp_index_storage_bench PRIVATE omp_index_core)
+    target_include_directories(omp_index_storage_bench SYSTEM PRIVATE
+        "${robin_hood_hashing_SOURCE_DIR}/src/include"
+        "${unordered_dense_SOURCE_DIR}/include")
+    omp_index_target(omp_index_storage_bench)
+endif()
+if(OMP_INDEX_BUILD_FUZZERS)
+    # Keep the ordinary core free of libFuzzer coverage dependency.
+    add_library(omp_index_fuzz_core STATIC ${omp_index_core_sources})
+    target_include_directories(omp_index_fuzz_core PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    target_compile_options(omp_index_fuzz_core PRIVATE -fsanitize=fuzzer-no-link)
+    omp_index_target(omp_index_fuzz_core)
+    add_executable(omp_index_fuzz fuzz/index_fuzz.cpp)
+    target_link_libraries(omp_index_fuzz PRIVATE omp_index_fuzz_core)
+    target_compile_options(omp_index_fuzz PRIVATE -fsanitize=fuzzer)
+    target_link_options(omp_index_fuzz PRIVATE -fsanitize=fuzzer)
+    omp_index_target(omp_index_fuzz)
+    if(OMP_INDEX_BUILD_PAWN_TESTS)
+        add_executable(omp_index_amx_fuzz fuzz/amx_memory_fuzz.cpp)
+        target_include_directories(omp_index_amx_fuzz PRIVATE src)
+        target_link_libraries(omp_index_amx_fuzz PRIVATE omp_index_pawn_headers)
+        target_compile_options(omp_index_amx_fuzz PRIVATE -fsanitize=fuzzer)
+        target_link_options(omp_index_amx_fuzz PRIVATE -fsanitize=fuzzer)
+        omp_index_target(omp_index_amx_fuzz)
+    endif()
+endif()

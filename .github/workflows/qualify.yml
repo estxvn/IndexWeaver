@@ -1,0 +1,24 @@
+name: Continuous 24-hour runtime qualification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    if: github.ref == 'refs/heads/refactor/omp-index-v2'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: '["self-hosted", "Linux", "X64"]'
+            platform: linux-x86
+          - runner: '["self-hosted", "Windows", "X64"]'
+            platform: windows-x86
+    uses: ./.github/workflows/runtime.yml
+    with:
+      platform: ${{ matrix.platform }}
+      runner: ${{ matrix.runner }}
+      soak_seconds: 86400

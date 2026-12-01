@@ -1,0 +1,91 @@
+name: Candidate package and official runtime
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        required: true
+      platform:
+        type: string
+        required: true
+      install_multilib:
+        type: boolean
+        default: false
+      soak_seconds:
+        type: number
+        default: 0
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.soak_seconds > 0 && 1500 || 35 }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      INDEX_PLATFORM: ${{ inputs.platform }}
+      INDEX_SOAK_SECONDS: ${{ inputs.soak_seconds }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Install Linux x86 toolchain and runtime libraries
+        if: runner.os == 'Linux' && inputs.install_multilib
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y gcc-multilib g++-multilib libatomic1:i386 libstdc++6:i386
+      - name: Configure the x86 release component
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cmake -S . -B build -A Win32 -DCMAKE_BUILD_TYPE=Release
+          else
+            cmake -S . -B build -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_BUILD_TYPE=Release
+          fi
+      - run: cmake --build build --config Release --parallel 2
+      - run: ctest --test-dir build -C Release --output-on-failure --output-junit tests.xml
+      - name: Build pinned Pawn compiler for 32-bit cells
+        run: |
+          source_path=$(cat build/pawn-source.txt)
+          cmake -S "$source_path/source/compiler" -B build-pawn -DCMAKE_C_FLAGS=-DPAWN_CELL_SIZE=32 \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-pawn --config Release --parallel 2 --target pawncc
+      - name: Obtain pinned official server
+        run: python scripts/download_runtime.py --platform "$INDEX_PLATFORM" --out build/official-server.archive
+      - name: Verify and extract candidate package
+        run: |
+          cmake --install build --config Release --prefix build/stage
+          python scripts/package.py build --stage build/stage --platform "$INDEX_PLATFORM" --out build/dist
+          python scripts/package.py verify --archive build/dist/omp-index-*-"$INDEX_PLATFORM".zip --platform "$INDEX_PLATFORM"
+          python -m zipfile -e build/dist/omp-index-*-"$INDEX_PLATFORM".zip build/packaged
+      - name: Test the packaged component in open.mp
+        run: |
+          compiler=build-pawn/pawncc
+          if [[ "$RUNNER_OS" == Windows ]]; then compiler=build-pawn/Release/pawncc.exe; fi
+          python scripts/openmp_integration.py --archive build/official-server.archive --stage build/packaged \
+            --pawncc "$compiler" --evidence build/runtime-smoke.json
+      - name: Measure continuous runtime qualification
+        if: inputs.soak_seconds > 0
+        run: |
+          compiler=build-pawn/pawncc
+          if [[ "$RUNNER_OS" == Windows ]]; then compiler=build-pawn/Release/pawncc.exe; fi
+          python scripts/openmp_integration.py --archive build/official-server.archive --stage build/packaged \
+            --pawncc "$compiler" --duration "$INDEX_SOAK_SECONDS" --evidence build/runtime-soak.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: runtime-${{ inputs.platform }}
+          path: |
+            build/dist/*
+            build/runtime-*.json
+            build/runtime-*.log
+            build/runtime-*.jsonl
+            build/tests.xml
+            build/Testing/Temporary/LastTest.log

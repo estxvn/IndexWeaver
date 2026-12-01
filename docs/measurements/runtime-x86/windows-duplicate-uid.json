@@ -1,0 +1,197 @@
+{
+  "status": "passed",
+  "platform": "windows-x86",
+  "runtime_version": "v1.6.7.3218",
+  "requested_seconds": 6,
+  "duplicate_uid_probe": true,
+  "rss_samples": [
+    {
+      "elapsed_seconds": 1.422,
+      "bytes": 3989504
+    },
+    {
+      "elapsed_seconds": 2.438,
+      "bytes": 14598144
+    },
+    {
+      "elapsed_seconds": 3.438,
+      "bytes": 15179776
+    },
+    {
+      "elapsed_seconds": 4.438,
+      "bytes": 16064512
+    },
+    {
+      "elapsed_seconds": 5.453,
+      "bytes": 16867328
+    },
+    {
+      "elapsed_seconds": 6.453,
+      "bytes": 17154048
+    },
+    {
+      "elapsed_seconds": 7.469,
+      "bytes": 23126016
+    },
+    {
+      "elapsed_seconds": 8.469,
+      "bytes": 25411584
+    },
+    {
+      "elapsed_seconds": 9.469,
+      "bytes": 27545600
+    },
+    {
+      "elapsed_seconds": 10.485,
+      "bytes": 34385920
+    },
+    {
+      "elapsed_seconds": 11.5,
+      "bytes": 56975360
+    },
+    {
+      "elapsed_seconds": 12.5,
+      "bytes": 62287872
+    },
+    {
+      "elapsed_seconds": 13.516,
+      "bytes": 62287872
+    },
+    {
+      "elapsed_seconds": 14.516,
+      "bytes": 62287872
+    },
+    {
+      "elapsed_seconds": 15.516,
+      "bytes": 62287872
+    },
+    {
+      "elapsed_seconds": 16.516,
+      "bytes": 62287872
+    },
+    {
+      "elapsed_seconds": 17.516,
+      "bytes": 62287872
+    },
+    {
+      "elapsed_seconds": 18.516,
+      "bytes": 62287872
+    },
+    {
+      "elapsed_seconds": 19.516,
+      "bytes": 62287872
+    },
+    {
+      "elapsed_seconds": 20.532,
+      "bytes": 62287872
+    },
+    {
+      "elapsed_seconds": 21.532,
+      "bytes": 62287872
+    },
+    {
+      "elapsed_seconds": 22.532,
+      "bytes": 62287872
+    },
+    {
+      "elapsed_seconds": 23.532,
+      "bytes": 62287872
+    },
+    {
+      "elapsed_seconds": 24.547,
+      "bytes": 62312448
+    },
+    {
+      "elapsed_seconds": 25.563,
+      "bytes": 62328832
+    },
+    {
+      "elapsed_seconds": 26.578,
+      "bytes": 62328832
+    },
+    {
+      "elapsed_seconds": 27.594,
+      "bytes": 62328832
+    },
+    {
+      "elapsed_seconds": 28.61,
+      "bytes": 62328832
+    },
+    {
+      "elapsed_seconds": 29.625,
+      "bytes": 62328832
+    },
+    {
+      "elapsed_seconds": 30.625,
+      "bytes": 62328832
+    },
+    {
+      "elapsed_seconds": 31.625,
+      "bytes": 62328832
+    },
+    {
+      "elapsed_seconds": 32.641,
+      "bytes": 62328832
+    },
+    {
+      "elapsed_seconds": 33.657,
+      "bytes": 62328832
+    },
+    {
+      "elapsed_seconds": 34.672,
+      "bytes": 62328832
+    },
+    {
+      "elapsed_seconds": 35.672,
+      "bytes": 62328832
+    },
+    {
+      "elapsed_seconds": 36.688,
+      "bytes": 62328832
+    },
+    {
+      "elapsed_seconds": 37.703,
+      "bytes": 62332928
+    },
+    {
+      "elapsed_seconds": 38.703,
+      "bytes": 62332928
+    },
+    {
+      "elapsed_seconds": 39.719,
+      "bytes": 62332928
+    },
+    {
+      "elapsed_seconds": 40.735,
+      "bytes": 62332928
+    },
+    {
+      "elapsed_seconds": 41.735,
+      "bytes": 62332928
+    },
+    {
+      "elapsed_seconds": 42.735,
+      "bytes": 62398464
+    }
+  ],
+  "runtime_sha256": "db44b6cedc78e79fa4c7470ec81186ad9e880ad34529ae78fddfea70ec603223",
+  "component_sha256": "2ab1bdc787dbeefec8b1eec96e55c1f5b4a5ea33a883080907bc3cc073fb6579",
+  "pawncc_sha256": "946e229d220516734f79b90ee219bf51f3229fca021338f301fc6278d395ed10",
+  "rss_log": "runtime-duplicate-uid-rss.jsonl",
+  "elapsed_seconds": 42.782,
+  "server_exit_code": 0,
+  "markers": {
+    "idx-runtime: gamemode passed": 3,
+    "idx-runtime: gamemode exit": 3,
+    "idx-runtime: survivor load": 2,
+    "idx-runtime: survivor unload": 2,
+    "idx-runtime: survivor reset 1": 1,
+    "idx-runtime: survivor reset 2": 1,
+    "idx-runtime: filterscript reload passed": 1,
+    "idx-runtime: complete": 1
+  },
+  "workload": {
+    "elapsed_seconds": 6,
+    "operations": 13216
+  }
+}

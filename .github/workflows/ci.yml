@@ -1,0 +1,128 @@
+name: omp-index checks
+
+on:
+  push:
+    branches: [refactor/omp-index-v2]
+  pull_request:
+    branches: [main, refactor/omp-index-v2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Engine ${{ matrix.os }} ${{ matrix.arch }} ${{ matrix.config }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+        arch: [x86, x64]
+        config: [Debug, Release]
+    defaults:
+      run:
+        shell: bash
+    env:
+      INDEX_ARCH: ${{ matrix.arch }}
+      INDEX_CONFIG: ${{ matrix.config }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install Linux multilib
+        if: runner.os == 'Linux' && matrix.arch == 'x86'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-multilib
+      - name: Configure a standalone engine
+        run: |
+          flags=()
+          pawn=OFF
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            if [[ "$INDEX_ARCH" == x86 ]]; then flags=(-A Win32); else flags=(-A x64); fi
+          elif [[ "$INDEX_ARCH" == x86 ]]; then
+            flags=(-DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32)
+          fi
+          if [[ "$INDEX_ARCH" == x86 ]]; then pawn=ON; fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE="$INDEX_CONFIG" -DOMP_INDEX_BUILD_COMPONENT=OFF \
+            -DOMP_INDEX_BUILD_PAWN_TESTS="$pawn" "${flags[@]}"
+      - run: cmake --build build --config "$INDEX_CONFIG" --parallel 2
+      - run: ctest --test-dir build -C "$INDEX_CONFIG" --output-on-failure --output-junit tests.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: engine-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.config }}
+          path: |
+            build/tests.xml
+            build/Testing/Temporary/LastTest.log
+
+  sanitizer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CC: clang
+      CXX: clang++
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DOMP_INDEX_BUILD_COMPONENT=OFF -DOMP_INDEX_BUILD_PAWN_TESTS=ON -DOMP_INDEX_BUILD_FUZZERS=ON -DOMP_INDEX_SANITIZERS=ON
+      - run: cmake --build build --parallel 2
+      - run: ctest --test-dir build --output-on-failure --output-junit tests.xml
+      - name: Model-based fuzzing
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p fuzz-artifacts/index fuzz-artifacts/amx
+          build/omp_index_fuzz -seed=408 -max_total_time=45 -max_len=2048 \
+            -artifact_prefix=fuzz-artifacts/index/ 2>&1 | tee fuzz.log
+          build/omp_index_amx_fuzz -seed=882 -max_total_time=45 -max_len=256 \
+            -artifact_prefix=fuzz-artifacts/amx/ 2>&1 | tee amx-fuzz.log
+      - name: Additional mixed workload under sanitizers
+        run: build/omp_index_stress --seconds 30 > sanitizer-stress.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: sanitizer-evidence
+          path: |
+            fuzz-artifacts/
+            fuzz.log
+            amx-fuzz.log
+            sanitizer-stress.log
+            build/tests.xml
+            build/Testing/Temporary/LastTest.log
+
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOMP_INDEX_BUILD_COMPONENT=OFF -DOMP_INDEX_BUILD_TESTS=OFF -DOMP_INDEX_BUILD_BENCHMARKS=ON
+      - run: cmake --build build --parallel 2 --target omp_index_storage_bench
+      - run: build/omp_index_storage_bench > storage-results.csv
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: storage-benchmark-smoke
+          path: storage-results.csv
+
+  runtime:
+    name: Real server ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: '"ubuntu-24.04"'
+            platform: linux-x86
+          - runner: '"windows-2025"'
+            platform: windows-x86
+    uses: ./.github/workflows/runtime.yml
+    with:
+      platform: ${{ matrix.platform }}
+      runner: ${{ matrix.runner }}
+      install_multilib: true

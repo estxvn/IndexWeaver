@@ -1,0 +1,40 @@
+{
+  "platform": "windows-x86",
+  "host_os": "Windows-11-10.0.26300-SP0",
+  "host_processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+  "runtime_version": "v1.6.7.3218",
+  "runtime_sha256": "db44b6cedc78e79fa4c7470ec81186ad9e880ad34529ae78fddfea70ec603223",
+  "component_sha256": "2ab1bdc787dbeefec8b1eec96e55c1f5b4a5ea33a883080907bc3cc073fb6579",
+  "pawncc_sha256": "946e229d220516734f79b90ee219bf51f3229fca021338f301fc6278d395ed10",
+  "passes": 12,
+  "batches_per_pass": 32,
+  "rows_per_batch": 64,
+  "repetitions": 5,
+  "hit_percent": 75,
+  "runs": [
+    {
+      "size": 100,
+      "wall_seconds": 5.907,
+      "rows": 55,
+      "linear": true
+    },
+    {
+      "size": 1000,
+      "wall_seconds": 17.61,
+      "rows": 55,
+      "linear": true
+    },
+    {
+      "size": 10000,
+      "wall_seconds": 61.609,
+      "rows": 55,
+      "linear": true
+    },
+    {
+      "size": 100000,
+      "wall_seconds": 5.422,
+      "rows": 45,
+      "linear": false
+    }
+  ]
+}

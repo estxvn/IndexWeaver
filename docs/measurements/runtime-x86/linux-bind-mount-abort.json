@@ -1,0 +1,30 @@
+{
+  "status": "failed",
+  "platform": "linux-x86",
+  "runtime_version": "v1.6.7.3218",
+  "requested_seconds": 6,
+  "duplicate_uid_probe": false,
+  "rss_samples": [
+    {
+      "elapsed_seconds": 0.01,
+      "bytes": 4096
+    }
+  ],
+  "runtime_sha256": "0f7bfe70bb68ea780fe24a910b69412046e53d10feb65a9d4a9de8ff1f7f1329",
+  "component_sha256": "77b1a7a5f633612a338e1af54359425e35522788dd340d00e978385619c1aac4",
+  "pawncc_sha256": "b494957cd3be69e63a7c9e34e88370934d3ab090c71786177b086594c19c9cd9",
+  "rss_log": "runtime-short-soak-rss.jsonl",
+  "elapsed_seconds": 0.125,
+  "server_exit_code": -6,
+  "markers": {
+    "idx-runtime: gamemode passed": 0,
+    "idx-runtime: gamemode exit": 0,
+    "idx-runtime: survivor load": 0,
+    "idx-runtime: survivor unload": 0,
+    "idx-runtime: survivor reset 1": 0,
+    "idx-runtime: survivor reset 2": 0,
+    "idx-runtime: filterscript reload passed": 0,
+    "idx-runtime: complete": 0
+  },
+  "error": "Unexpected lifecycle markers or exit status; inspect the server log"
+}

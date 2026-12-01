@@ -1,6 +1,6 @@
-# omp-index 2.0.0 architecture and public API proposal
+# omp-index 2.0.0 architecture and approved core API
 
-The architecture is proposed for approval. The public API, ABI, initial limits, and storage choice are design targets. See the historical and local evidence in [the technical audit](omp-index-v2-audit.md).
+The direct and bidirectional architecture and its 20-native, six-stock core were approved for implementation. The storage choice remains open and the [one-to-many extension](omp-index-v2-groups-proposal.md) is under separate review. See the [technical audit](omp-index-v2-audit.md) and the [implementation and validation record](omp-index-v2-validation.md).
 
 ## Scope and architecture
 
@@ -8,9 +8,9 @@ The architecture is proposed for approval. The public API, ABI, initial limits, 
 | --- | --- | --- |
 | Direct ID to index | Include | A sparse-ID map avoids scanning Pawn arrays. Multiple IDs may refer to the same index. One table covers the contract. |
 | Bidirectional ID to index | Include | Native reverse lookup and conflict-safe updates remove the need to keep two Pawn tables in sync. A second table and atomic mutations earn their cost. |
-| 1:N relations | Defer | Useful for ownership and membership. It adds adjacency storage, relationship limits, removal semantics, and bounded result retrieval. A dedicated design can also cover equality secondary indexes. |
+| 1:N relations | Separate review | Useful for ownership and membership. It adds adjacency storage, relationship limits, removal semantics, and bounded result retrieval. [1:N proposal](omp-index-v2-groups-proposal.md) |
 | N:M relations | Defer | Dual adjacency multiplies memory and expands link, unlink, enumeration and transaction invariants. Practical workloads should determine whether both directions are needed. |
-| Secondary equality indexes | Defer | Many uses are 1:N in effect. The gamemode would maintain index entries when attributes change. A single qualified relation API can cover this without duplicate primitives. |
+| Secondary equality indexes | Separate review | The 1:N proposal covers an attribute with one value per indexed entity. The gamemode maintains entries when attributes change. |
 | Ordered and range indexes | Defer | Range and ordered queries require a different cost model, deterministic tie behavior, and a bounded retrieval contract. Hash maps cannot fulfill that contract efficiently. |
 | Composite keys | Defer | A future typed tuple can compare all fields for equality and use hashing for placement. Two-cell keys and tuples affect the ABI, memory and benchmark coverage. |
 | Index-set intersection, union and difference | Defer | Useful once relation or secondary indexes exist. Result limits, order and per-tick cost need a common contract. |
@@ -25,7 +25,7 @@ The component name and binary basename are `omp-index`. CMake provides `omp-inde
 
 ## Handles and ownership
 
-Each Pawn call references a fixed three-cell array. The cells carry the one-based slot, the low word of the generation and the high word of the generation. Treat the generation words as raw unsigned 32-bit patterns. Slot zero and generation zero are invalid. A fresh slot starts at generation 1. Consumers validate slot range, live state, generation, and owner in that order. Creation writes a handle only after every engine allocation succeeds. Destroy leaves the Pawn variable's contents intact, and all copies become stale.
+Each Pawn call references a fixed three-cell array. The cells carry the one-based slot, the low word of the generation and the high word of the generation. Treat the generation words as raw unsigned 32-bit patterns. Slot zero and generation zero are invalid. A fresh slot starts at generation 1. Consumers validate slot range, live state, generation, and owner in that order. Creation refuses to overwrite an exact live token with `IDX_ERROR_CONFLICT` for the caller's token or `IDX_ERROR_WRONG_OWNER` for a foreign one. A zero, stale or malformed token can be replaced after every allocation succeeds. Destroy leaves the Pawn variable's contents intact, and all copies become stale.
 
 | ABI option | Example layout with room for a 4,096-scale pool | Generation reuse per hot slot | Trade-off |
 | --- | --- | --- | --- |
@@ -130,7 +130,7 @@ All examples here are fragments. They assume live handles and buffers of the ind
 
 | Native | Result, applicable modes and operation-specific failures | Cost and reason to expose it | Pawn use |
 | --- | --- | --- | --- |
-| `idx_create` | Both. Initializes an empty owned record in the requested mode. Failure preserves the output. Use a fresh output array and keep any previously live handle. | Amortized O(1) with lazy tables. Establishes engine ownership. | `idx_create(IDX_BIJECTIVE, accounts)` |
+| `idx_create` | Both. Initializes an empty owned record in the requested mode. An exact live token is a conflict for this owner or a wrong-owner error for another. Failure preserves the output. | Amortized O(1) slot assignment with lazy tables. Establishes engine ownership. | `idx_create(IDX_BIJECTIVE, accounts)` |
 | `idx_destroy` | Both. Releases the record and invalidates every token. A repeated destroy returns invalid handle. It leaves the handle array untouched. | Constant unlink plus payload destruction. Gives scripts deterministic release. | `idx_destroy(staging)` |
 | `idx_clear` | Both. Removes all pairs and preserves handle and capacity, including for an empty registry. | Up to O(allocated slots). Reuses capacity across reloads without repeated Pawn calls. | `idx_clear(clans)` |
 | `idx_reserve` | Both. Requests capacity for at least the stated pair count. Zero or a target below current capacity is a no-op. Failure can change capacity but preserves pairs. | O(1) when already sufficient, expected O(n) when rebuilding. Controls growth during loading. | `idx_reserve(staging, row_count)` |
@@ -173,17 +173,15 @@ Planned runnable fixtures cover account ID â†” playerid, clan and property IDs â
 
 Use target-based CMake and central FetchContent declarations patterned after `omp-mmdb`. Pin the SDK and each source dependency, audit nested projects and licenses, and support cached or prepopulated sources. Engine-only configuration builds and runs with no SDK, Pawn compiler or downloaded runtime. Pin test server archives by cryptographic hash and independently verify actual PE/ELF architecture. Use x86 Windows and Linux for component distribution and real open.mp validation, and x86/x64 where feasible for the standalone engine matrix. Debug compilers retain their checked-iterator settings. Generate draft packages and checksums in CI as artifacts for review.
 
-| Gate | Evidence required before qualification | Current stage |
-| --- | --- | --- |
-| Build and dependency migration | Fresh Win32 and Linux x86 builds with empty build trees, the declared pins, no Git submodules, and no source-tree `lib/`. Test SDK-free configuration, package install tree, version match, attribution and manifest hashes. | PENDING |
-| Logic and memory | Independent reference-model tests on both modes, capacity policies, all rollback boundaries and allocation sequence sweeps. Include repeat churn, near-overflow simulation, stale or altered tokens, double destroy, retired slots, owner-address reuse, adversarial hash distributions and all batch conflict classes. | NOT RUN |
-| Pawn boundary and runtime | Compile examples and integration fixtures with the pinned Pawn compiler. Run official native Windows and Linux x86 servers, check native registration, legitimate and invalid references/overlap, resource isolation, unload/reload, two GMX cycles with a surviving filterscript, stale rejection and clean shutdown. Preserve logs and exit markers. | NOT RUN |
-| Sanitizers, static analysis and fuzzing | Linux ASan, UBSan and leak detection, checked Debug on Windows, and bounded fuzzing of the core state machine and native span validation. TSan is only relevant if a supported concurrent model is added. Preserve seeds and failure logs. | NOT RUN |
-| Performance and memory | Run equivalent operation traces against IndexWeaver 1.1.0, historical v2, candidate tables, and the new engine. With native integration, compare Pawn linear, direct array, binary and hash baselines; record raw core, AMX transition control and server end-to-end data. Use 100 to 1,000,000 pairs plus larger feasible runs, dense/sparse/hit/miss/mutation/churn/bidirectional/batch/many-small/few-large/adversarial workloads. Use repeated seeded runs, p50/p95/p99, throughput, requested bytes, and isolated peak RSS, preserving full metadata and raw data. | PENDING |
-| Long-run qualification | Complete at least 24 continuous wall-clock hours of mixed workloads and lifecycle churn on each supported runtime platform. Record restarts, samples, exits, leaks and growth. An interrupted or accelerated run records separate evidence. | PENDING |
+| Gate | Evidence required before qualification |
+| --- | --- |
+| Build and dependency migration | Fresh Win32 and Linux x86 builds with empty build trees and the declared FetchContent pins. Verify the absence of repository submodules and source-tree `lib/`. Test SDK-free configuration, package install tree, version match, attribution and manifest hashes. |
+| Logic and memory | Independent reference-model tests on both modes, capacity policies, all rollback boundaries and allocation sequence sweeps. Include repeat churn, near-overflow simulation, stale or altered tokens, double destroy, retired slots, owner-address reuse, adversarial hash distributions and all batch conflict classes. |
+| Pawn boundary and runtime | Compile examples and integration fixtures with the pinned Pawn compiler. Run official native Windows and Linux x86 servers, check native registration, legitimate and invalid references and overlap, resource isolation, unload/reload, two GMX cycles with a surviving filterscript, stale rejection and clean shutdown. Preserve logs and exit markers. |
+| Sanitizers, static analysis and fuzzing | Linux ASan, UBSan and leak detection, checked Debug on Windows, and bounded fuzzing of the core state machine and native span validation. TSan is relevant if a supported concurrent model is added. Preserve seeds and failure logs. |
+| Performance and memory | Run equivalent operation traces against IndexWeaver 1.1.0, historical v2, candidate tables, and the new engine. With native integration, compare Pawn linear, direct array, binary and hash baselines. Record raw core, AMX transition control and server end-to-end data. Use 100 to 1,000,000 pairs plus larger feasible runs, dense/sparse/hit/miss/mutation/churn/bidirectional/batch/many-small/few-large/adversarial workloads. Use repeated seeded runs, p50/p95/p99, throughput, requested bytes, and isolated peak RSS, preserving full metadata and raw data. |
+| Long-run qualification | Complete at least 24 continuous wall-clock hours of mixed workloads and lifecycle churn on each supported runtime platform. Record restarts, samples, exits, leaks and growth. An interrupted or accelerated run records separate evidence. |
 
 Proposed performance review thresholds are to flag equivalent forward lookup median regressions greater than 20% versus 1.1.0 at 10k, 100k and 1m pairs, and to investigate p99 above 5 ms for a normal, already-reserved maximum batch on the qualified x86 hosts. Evaluate growth and shrink p99 separately. Use a comparison tolerance for host variation and record actual differences with confidence and workload context. Gate the backend on the stated transaction and allocator properties first. Shorter batches or narrower defaults may result from real-server latency tests before qualification. The stock Pawn array remains the expected lowest-overhead control for a bounded dense ID domain.
 
-All 20 proposed declarations and corresponding call sites compiled without warnings in a scratch fixture under pinned Pawn 3.10.11. This exercises ABI syntax. The runtime gate still requires the actual component, examples and test fixtures.
-
-Approval covers the 2.0.0 scope, three-cell handle, owner/reset behavior, native signatures and statuses, transaction policy, UID replacement behavior, tentative operating limits, and the criteria for choosing storage. Implementation and ABI consolidation follow that decision. Release qualification requires separately recorded results for the gates above.
+The [validation record](omp-index-v2-validation.md) distinguishes compiler checks of the include from runtime checks of native behavior and records the remaining qualification work.

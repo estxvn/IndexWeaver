@@ -1,0 +1,4 @@
+Starting open.mp server (1.6.7.3218) from commit 3d20f3dc0e26917264cdc8585c65913e080a143c
+Running static OpenSSL build - plugins that use OpenSSL might crash (discord-connector, pawn-requests). It's recommended to use the dynssl build.
+terminate called after throwing an instance of 'ghc::filesystem::filesystem_error'
+  what():  File exists: 'components'

@@ -16,6 +16,10 @@ build/
 build32/
 cmake-build-*/
 out/
+build-*/
+stage-*/
+dist/
+__pycache__/
 
 # ==========================
 # Logs / Temporary files

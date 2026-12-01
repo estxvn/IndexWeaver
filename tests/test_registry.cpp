@@ -1,0 +1,298 @@
+#include "core/registry.hpp"
+
+#include <array>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <memory_resource>
+#include <new>
+
+using namespace omp_index;
+
+namespace omp_index {
+
+class RegistryTestAccess {
+public:
+    static void forceGeneration(Manager& manager, Handle& handle, std::uint64_t generation)
+    {
+        manager.slots_[handle.slot - 1].generation = generation;
+        handle.generation = generation;
+    }
+};
+
+}
+
+namespace {
+
+void check(bool condition, const char* expression, int line)
+{
+    if (!condition) {
+        std::cerr << "Registry test failed at line " << line << ": " << expression << '\n';
+        std::exit(1);
+    }
+}
+
+#define CHECK(...) check((__VA_ARGS__), #__VA_ARGS__, __LINE__)
+
+class FaultResource final : public std::pmr::memory_resource {
+public:
+    void failAfter(std::size_t successful) { remaining_ = successful; }
+    void allow() { remaining_ = std::numeric_limits<std::size_t>::max(); }
+
+    std::size_t attempts{};
+    std::size_t liveBytes{};
+
+private:
+    std::size_t remaining_ = std::numeric_limits<std::size_t>::max();
+
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override
+    {
+        ++attempts;
+        if (remaining_ == 0) {
+            throw std::bad_alloc{};
+        }
+        --remaining_;
+        auto* memory = std::pmr::new_delete_resource()->allocate(bytes, alignment);
+        liveBytes += bytes;
+        return memory;
+    }
+
+    void do_deallocate(void* memory, std::size_t bytes, std::size_t alignment) override
+    {
+        std::pmr::new_delete_resource()->deallocate(memory, bytes, alignment);
+        liveBytes -= bytes;
+    }
+
+    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override
+    {
+        return this == &other;
+    }
+};
+
+Handle open(Manager& manager, OwnerId owner, Mode mode = Mode::direct)
+{
+    Handle handle;
+    CHECK(manager.create(owner, mode, handle) == Status::ok);
+    CHECK(handle.slot != 0 && handle.generation != 0);
+    return handle;
+}
+
+const Index& lookup(Manager& manager, OwnerId owner, Handle handle)
+{
+    const Index* index = nullptr;
+    CHECK(manager.resolve(owner, handle, index) == Status::ok);
+    CHECK(index != nullptr);
+    return *index;
+}
+
+void ownershipAndHandleOverwrite()
+{
+    Manager manager;
+    int amxA, amxB;
+    CHECK(manager.attach(&amxA) == Status::ok);
+    CHECK(manager.attach(&amxB) == Status::ok);
+    auto first = open(manager, &amxA, Mode::bidirectional);
+    const auto original = first;
+    const auto* result = &lookup(manager, &amxA, first);
+    CHECK(manager.create(&amxA, Mode::direct, first) == Status::conflict);
+    CHECK(manager.create(&amxB, Mode::direct, first) == Status::wrong_owner);
+    CHECK(first.slot == original.slot && first.generation == original.generation);
+    CHECK(manager.resolve(&amxB, first, result) == Status::wrong_owner);
+    CHECK(result == &lookup(manager, &amxA, first));
+    CHECK(manager.destroy(&amxB, first) == Status::wrong_owner);
+    CHECK(manager.destroy(&amxA, first) == Status::ok);
+    CHECK(first.slot == original.slot && first.generation == original.generation);
+    CHECK(manager.destroy(&amxA, original) == Status::invalid_handle);
+    CHECK(manager.resolve(&amxA, {original.slot, 0}, result) == Status::invalid_handle);
+    CHECK(manager.resolve(&amxA, {std::numeric_limits<std::uint32_t>::max(), 1}, result)
+        == Status::invalid_handle);
+    CHECK(manager.create(&amxA, Mode::direct, first) == Status::ok);
+    CHECK(first.slot == original.slot && first.generation == original.generation + 1);
+    CHECK(manager.resolve(&amxA, original, result) == Status::invalid_handle);
+
+    const auto other = open(manager, &amxB);
+    CHECK(manager.set(&amxB, other, 42, 7, WriteMode::upsert) == Status::ok);
+    CHECK(manager.attach(&amxA) == Status::ok);
+    const auto reloaded = open(manager, &amxA);
+    CHECK(reloaded.slot == first.slot && reloaded.generation == first.generation + 1);
+    CHECK(manager.resolve(&amxA, first, result) == Status::invalid_handle);
+    CHECK(lookup(manager, &amxB, other).count() == 1);
+    manager.detach(&amxA);
+    CHECK(!manager.attached(&amxA) && manager.attached(&amxB));
+    CHECK(manager.stats().liveSlots == 1 && manager.stats().pairs == 1);
+}
+
+void generationRetirement()
+{
+    Limits limits;
+    limits.slots = 2;
+    limits.registriesPerOwner = 2;
+    Manager manager{limits};
+    int owner;
+    CHECK(manager.attach(&owner) == Status::ok);
+
+    auto almostSpent = open(manager, &owner);
+    constexpr auto exhausted = std::numeric_limits<std::uint64_t>::max();
+    RegistryTestAccess::forceGeneration(manager, almostSpent, exhausted - 1);
+    CHECK(manager.destroy(&owner, almostSpent) == Status::ok);
+    const auto last = open(manager, &owner);
+    CHECK(last.slot == almostSpent.slot && last.generation == exhausted);
+    CHECK(manager.destroy(&owner, last) == Status::ok);
+    const auto only = open(manager, &owner);
+    CHECK(only.slot != last.slot && only.generation == 1);
+    Handle extra;
+    CHECK(manager.create(&owner, Mode::direct, extra) == Status::capacity);
+    CHECK(manager.destroy(&owner, last) == Status::invalid_handle);
+    CHECK(manager.stats().retiredSlots == 1 && manager.stats().materializedSlots == 2);
+    CHECK(manager.destroy(&owner, only) == Status::ok);
+    CHECK(manager.create(&owner, Mode::direct, extra) == Status::ok);
+    CHECK(extra.slot == only.slot && extra.generation == 2);
+}
+
+void ownershipAllocationFailuresAndChurn()
+{
+    FaultResource resource;
+    Manager manager{{}, &resource};
+    int owner;
+    resource.failAfter(0);
+    CHECK(manager.attach(&owner) == Status::allocation);
+    CHECK(!manager.attached(&owner) && resource.liveBytes == 0);
+    resource.allow();
+    CHECK(manager.attach(&owner) == Status::ok);
+    const auto ownerBytes = resource.liveBytes;
+
+    for (const auto boundary : {0u, 1u}) {
+        resource.failAfter(boundary);
+        Handle probe{98, 10};
+        CHECK(manager.create(&owner, Mode::direct, probe) == Status::allocation);
+        CHECK(probe.slot == 98 && probe.generation == 10);
+        CHECK(resource.liveBytes == ownerBytes);
+        CHECK(manager.stats().liveSlots == 0 && manager.stats().materializedSlots == 0);
+    }
+    resource.allow();
+    auto next = open(manager, &owner, Mode::bidirectional);
+    CHECK(manager.set(&owner, next, -2, 17, WriteMode::upsert) == Status::ok);
+
+    resource.failAfter(0);
+    const auto attempts = resource.attempts;
+    CHECK(manager.destroy(&owner, next) == Status::ok);
+    CHECK(attempts == resource.attempts);
+    const auto retained = manager.stats().requestedBytes;
+    CHECK(retained == resource.liveBytes && retained > ownerBytes);
+    resource.allow();
+    const auto slot = next.slot;
+    for (std::uint64_t pass = 1; pass <= 300000; ++pass) {
+        CHECK(manager.create(&owner, Mode::direct, next) == Status::ok);
+        CHECK(next.slot == slot && next.generation == pass + 1);
+        CHECK(manager.destroy(&owner, next) == Status::ok);
+    }
+    CHECK(manager.stats().materializedSlots == 1 && manager.stats().requestedBytes == retained);
+
+    const auto a = open(manager, &owner);
+    const auto b = open(manager, &owner);
+    const auto c = open(manager, &owner);
+    CHECK(manager.destroy(&owner, b) == Status::ok);
+    const auto reused = open(manager, &owner);
+    CHECK(reused.slot == b.slot);
+    resource.failAfter(0);
+    const auto beforeDetach = resource.attempts;
+    CHECK(manager.destroy(&owner, a) == Status::ok);
+    manager.detach(&owner);
+    CHECK(resource.attempts == beforeDetach && !manager.attached(&owner));
+    CHECK(manager.destroy(&owner, c) == Status::invalid_handle);
+    CHECK(manager.destroy(&owner, reused) == Status::invalid_handle);
+    manager.close();
+    manager.close();
+    CHECK(resource.attempts == beforeDetach && resource.liveBytes == 0);
+    CHECK(manager.stats().allocationFailures == 3);
+}
+
+void quotasAndSwap()
+{
+    Limits limits;
+    limits.slots = 3;
+    limits.registriesPerOwner = 2;
+    limits.pairsPerRegistry = 2;
+    limits.pairsTotal = 3;
+    limits.batchRows = 2;
+    Manager manager{limits};
+    int owner, other;
+    CHECK(manager.attach(&owner) == Status::ok && manager.attach(&other) == Status::ok);
+    const auto main = open(manager, &owner, Mode::bidirectional);
+    const auto stage = open(manager, &owner, Mode::bidirectional);
+    const auto foreign = open(manager, &other);
+    Handle extra;
+    CHECK(manager.create(&owner, Mode::direct, extra) == Status::capacity);
+    CHECK(manager.create(&other, Mode::direct, extra) == Status::capacity);
+    CHECK(manager.swap(&owner, main, foreign) == Status::wrong_owner);
+
+    CHECK(manager.set(&owner, main, 10, 0, WriteMode::upsert) == Status::ok);
+    CHECK(manager.set(&owner, main, 11, 1, WriteMode::upsert) == Status::ok);
+    CHECK(manager.reserve(&owner, stage, 3) == Status::capacity);
+    CHECK(manager.reserve(&owner, stage, 2) == Status::ok);
+    const std::array<std::int32_t, 2> ids{20, 21};
+    const std::array<std::int32_t, 2> indices{99, 100};
+    std::int32_t row = 123;
+    CHECK(manager.setMany(&owner, stage, ids, indices, WriteMode::upsert, row) == Status::capacity);
+    CHECK(row == 123 && lookup(manager, &owner, stage).count() == 0);
+    const std::array<std::int32_t, 3> oversized{10, 11, 12};
+    CHECK(manager.removeMany(&owner, main, oversized, row) == Status::capacity);
+    CHECK(row == 123);
+    CHECK(manager.removeIf(&owner, main, 10, 0) == Status::ok);
+    CHECK(manager.setMany(&owner, stage, ids, indices, WriteMode::upsert, row) == Status::ok);
+    CHECK(row == -1 && manager.stats().pairs == 3);
+    CHECK(manager.swap(&owner, main, stage) == Status::ok);
+    CHECK(manager.swap(&owner, main, main) == Status::ok);
+    std::int32_t value = 0;
+    CHECK(lookup(manager, &owner, main).get(21, value) == Status::ok && value == 100);
+    CHECK(lookup(manager, &owner, stage).getId(1, value) == Status::ok && value == 11);
+    CHECK(manager.set(&owner, main, 22, 101, WriteMode::upsert) == Status::capacity);
+    CHECK(manager.set(&owner, main, 20, 102, WriteMode::update_only) == Status::ok);
+    CHECK(manager.clear(&owner, stage) == Status::ok && manager.stats().pairs == 2);
+    CHECK(manager.shrink(&owner, stage) == Status::ok);
+    CHECK(lookup(manager, &owner, stage).stats().requestedBytes == 0);
+}
+
+void transientBudget()
+{
+    const auto fill = [](Manager& manager, OwnerId owner) {
+        CHECK(manager.attach(owner) == Status::ok);
+        const auto handle = open(manager, owner, Mode::bidirectional);
+        CHECK(manager.reserve(owner, handle, 4) == Status::ok);
+        CHECK(manager.set(owner, handle, 10, 1, WriteMode::upsert) == Status::ok);
+        return handle;
+    };
+
+    Manager trial;
+    int owner;
+    const auto trialHandle = fill(trial, &owner);
+    const auto steady = trial.stats().requestedBytes;
+    CHECK(trial.reserve(&owner, trialHandle, 60) == Status::ok);
+    const auto largerTable = lookup(trial, &owner, trialHandle).stats().requestedBytes / 2;
+
+    Limits limits;
+    limits.requestedBytes = steady + largerTable;
+    Manager constrained{limits};
+    const auto constrainedHandle = fill(constrained, &owner);
+    const auto before = lookup(constrained, &owner, constrainedHandle).stats();
+    CHECK(constrained.reserve(&owner, constrainedHandle, 60) == Status::capacity);
+    const auto& source = lookup(constrained, &owner, constrainedHandle);
+    std::int32_t value;
+    CHECK(source.get(10, value) == Status::ok && value == 1);
+    CHECK(source.getId(1, value) == Status::ok && value == 10);
+    CHECK(source.stats().forwardSlots > before.forwardSlots && source.stats().reverseSlots == before.reverseSlots);
+    CHECK(constrained.stats().peakRequestedBytes == limits.requestedBytes);
+    CHECK(constrained.stats().budgetRejections == 1 && constrained.stats().allocationFailures == 0);
+}
+
+}
+
+int main()
+{
+    ownershipAndHandleOverwrite();
+    generationRetirement();
+    ownershipAllocationFailuresAndChurn();
+    quotasAndSwap();
+    transientBudget();
+    std::cout << "Registry lifecycle, allocation and quota tests passed\n";
+}

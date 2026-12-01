@@ -1,0 +1,40 @@
+{
+  "platform": "linux-x86",
+  "host_os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "host_processor": "x86_64",
+  "runtime_version": "v1.6.7.3218",
+  "runtime_sha256": "0f7bfe70bb68ea780fe24a910b69412046e53d10feb65a9d4a9de8ff1f7f1329",
+  "component_sha256": "9100a84480b03acadfaabf9752a3ad905339ff8c75fe8d02f110d4c25a940e03",
+  "pawncc_sha256": "b494957cd3be69e63a7c9e34e88370934d3ab090c71786177b086594c19c9cd9",
+  "passes": 12,
+  "batches_per_pass": 32,
+  "rows_per_batch": 64,
+  "repetitions": 5,
+  "hit_percent": 75,
+  "runs": [
+    {
+      "size": 100,
+      "wall_seconds": 0.77,
+      "rows": 55,
+      "linear": true
+    },
+    {
+      "size": 1000,
+      "wall_seconds": 3.477,
+      "rows": 55,
+      "linear": true
+    },
+    {
+      "size": 10000,
+      "wall_seconds": 28.142,
+      "rows": 55,
+      "linear": true
+    },
+    {
+      "size": 100000,
+      "wall_seconds": 0.618,
+      "rows": 45,
+      "linear": false
+    }
+  ]
+}

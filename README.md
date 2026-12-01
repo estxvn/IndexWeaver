@@ -1,216 +1,103 @@
-# IndexWeaver
+# omp-index
 
-[![Release](https://img.shields.io/github/v/release/itskoleban/IndexWeaver?style=flat-square)](https://github.com/itskoleban/IndexWeaver/releases/latest)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/itskoleban/IndexWeaver/release.yml?style=flat-square)](https://github.com/itskoleban/IndexWeaver/actions)
+omp-index manages in-memory associations for open.mp. Direct registries map sparse signed IDs to nonnegative indices. Bidirectional registries also support inverse lookup and enforce one-to-one ownership of each index. Conditional writes and atomic batches protect the component's index state during updates and reloads.
 
-**IndexWeaver** is a high-performance, lightweight in-memory ID-to-index registry plugin designed specifically for the **open.mp** environment.
-
-Its primary purpose is to eliminate linear loops (`for(...)`) when resolving arbitrary database IDs (like Player Account IDs, Clan IDs, or dynamic Vehicle IDs) into their respective Pawn array indices. Instead of storing complex data, IndexWeaver maps your primary keys to array slots, allowing your Pawn code to remain the single source of truth for the actual data.
-
-## Table of Contents
-
-- [Features](#features)
-- [Architecture / Design Overview](#architecture--design-overview)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Usage](#usage)
-- [API Reference](#api-reference)
-- [Error Handling / Troubleshooting](#error-handling--troubleshooting)
-- [Development & Testing](#development--testing)
-
----
-
-## Features
-
-- **High Performance (Hybrid Storage)**: Utilizes a highly optimized `std::array` fast-path for frequent registry categories (0-63), and falls back to a sparse `robin_hood::unordered_flat_map` for dynamic IDs.
-- **Zero-Allocation Retention**: Erasing elements in the fast path retains capacity, preventing costly OS heap allocations during frequent re-insertions (like players re-connecting).
-- **Aggressive Memory Cleanup**: Dynamic fallback registries instantly destroy themselves when emptied, completely avoiding memory leaks in long-running servers.
-- **Thread-safe Synchronization**: Perfectly aligned with the open.mp main thread execution cycle.
-
-## Architecture / Design Overview
-
-IndexWeaver implements a heavily optimized **Hybrid Storage Model** designed to maximize CPU cache locality and prevent memory fragmentation in long-running servers.
-
-1. **Fast Registries (`Type 0 - 63`)**
-   - Implemented via a fixed `std::array` for direct `O(1)` contiguous memory access.
-   - Bypasses external hash-resolution entirely.
-   - _Benchmark:_ ~30% faster insertions, lookups, and removals compared to traditional flat maps.
-
-2. **Dynamic / Slow Registries (`Type >= 64`)**
-   - Implemented as an outer map pointing to high-speed `robin_hood::unordered_flat_map` instances.
-   - Designed as a flexible fallback for sparse or dynamically generated registry categories.
-
-## Requirements
-
-- **Server**: open.mp (x86 architecture).
-- **Supported OS**: Windows, Linux.
-- **Build Requirements**: CMake 3.19+, C++20 Compiler (MSVC 19+, GCC, or Clang), `gcc-multilib` / `g++-multilib` for 32-bit Linux builds.
+Version 2.0.0 is under development. See the [validation record](docs/omp-index-v2-validation.md) for current evidence and qualification gates.
 
 ## Installation
 
-The easiest way to install IndexWeaver is to download the pre-compiled binaries from the **[Releases](../../releases/latest)** tab.
+Use a Windows x86 or Linux x86 build alongside the matching open.mp server. Place `omp-index.dll` or `omp-index.so` in `components/` and add `omp_index.inc` to the Pawn include path. Remove the previous IndexWeaver binary when upgrading. Both component versions use the same open.mp UID, and the loader accepts one component per UID.
 
-1. Download `IndexWeaver.dll` (Windows) or `IndexWeaver.so` (Linux).
-2. Move the downloaded binary to your server's `components/` directory.
-3. Download `indexweaver.inc` from the `include/` folder of this repository.
-4. Place `indexweaver.inc` into your pawn compiler's `include/` directory.
-5. Open your `config.json` (open.mp server config) and ensure `IndexWeaver` is added to the components list.
-
-## Usage
-
-A classic use case in SA-MP/open.mp development is linking a Database ID (Primary Key) to a dynamically generated Game ID (like `vehicleid`). IndexWeaver eliminates the need to loop through `MAX_VEHICLES` when searching for a specific database vehicle.
+Compile the script with `#include <omp_index>`. Keep one handle array for each registry and check the returned `IDX_STATUS` before using any output.
 
 ```pawn
 #include <open.mp>
-#include <indexweaver>
+#include <omp_index>
 
-// We use 1, which falls into the Ultra-Fast array (0-63)
-#define REGISTRY_VEHICLES 1
+new AccountIndex[IDX_HANDLE_CELLS];
 
-enum E_VEHICLE_DATA {
-	vSqlID,
-	vModel,
-	Float:Health
+public OnGameModeInit()
+{
+    new IDX_STATUS:status = idx_create(IDX_BIJECTIVE, AccountIndex);
+    if (status != IDX_OK)
+    {
+        printf("Account index creation failed (%d)", _:status);
+        return 0;
+    }
+    return 1;
 }
 
-new VehicleData[MAX_VEHICLES][E_VEHICLE_DATA];
-
-main() {
-	print("IndexWeaver example script loaded.");
+stock IDX_STATUS:BindAccount(account_id, playerid)
+{
+    return idx_insert(AccountIndex, account_id, playerid);
 }
 
-// Simulate loading a vehicle from a MySQL database
-stock LoadVehicleFromDB(sql_id, model, Float:x, Float:y, Float:z) {
-	// 1. Create the vehicle in the server (returns its in-game ID/Index)
-	new vehicleid = CreateVehicle(model, x, y, z, 0.0, -1, -1, 100);
-	if (vehicleid == INVALID_VEHICLE_ID) return 0;
-
-	// 2. Store our custom data
-	VehicleData[vehicleid][vSqlID] = sql_id;
-	VehicleData[vehicleid][vModel] = model;
-
-	// 3. Map the SQL ID to the in-game vehicleid instantly!
-	SetMapIndex(REGISTRY_VEHICLES, sql_id, vehicleid);
-
-	return vehicleid;
-}
-
-// Example: Updating a vehicle's health via an external API or database sync
-stock UpdateVehicleHealthBySQL(sql_id, Float:new_health) {
-	// O(1) Instant Lookup - No loops required!
-	new vehicleid = GetMapIndex(REGISTRY_VEHICLES, sql_id);
-
-	if (vehicleid == INVALID_MAP_INDEX) {
-		printf("[Error] Vehicle SQL ID %d is not currently spawned.", sql_id);
-		return 0;
-	}
-
-	// Directly update the data and apply it in-game
-	VehicleData[vehicleid][vHealth] = new_health;
-	SetVehicleHealth(vehicleid, new_health);
-
-	return 1;
-}
-
-// Cleanup when the vehicle is destroyed to prevent stale indices
-public OnVehicleDestroy(vehicleid) {
-	new sql_id = VehicleData[vehicleid][vSqlID];
-
-	if (sql_id != 0) {
-		RemoveMapIndex(REGISTRY_VEHICLES, sql_id);
-	}
-
-	return 1;
+public OnGameModeExit()
+{
+    new IDX_STATUS:status = idx_destroy(AccountIndex);
+    if (status != IDX_OK)
+    {
+        printf("Account index teardown returned %d", _:status);
+    }
+    return 1;
 }
 ```
 
-## API Reference
+An ID may use every signed Pawn cell value. The stored index must be nonnegative. Check the result and the bounds of any Pawn array before indexing it. The script owns the lifetime and identifiers of players, vehicles and other entities, the synchronization with its arrays and database, and treatment of every status. A successful lookup gives the stored index and does not establish that an engine entity or external database row still exists.
 
-All natives return `INVALID_MAP_INDEX` (or `false`) upon failure. It is highly recommended to check for these return values before using retrieved indices in your Pawn arrays.
+The [examples](examples/) cover account ↔ player lookup and staged reloads. For PostgreSQL or any other database, validate that IDs fit into a signed Pawn cell before using them as keys, and keep the application arrays synchronized with the successful registry update.
 
-### Constants
+## Handles, failures and reloads
 
-- `INVALID_MAP_INDEX` (-1): Standard return value for failed or missing lookups.
-- `INDEX_WEAVER_VERSION`: The current version of the plugin.
-- `INDEX_WEAVER_MAX_RESERVED_CAPACITY` (10,000,000): Maximum capacity accepted by `ReserveMapRegistry`.
+Give `idx_create` a zero-initialized result array or a stale handle. It refuses to replace a currently live handle and preserves the array on failure. A live token from another AMX returns `IDX_ERROR_WRONG_OWNER`. `idx_destroy` leaves the original three Pawn cells unchanged while invalidating every copy of the token. Keep handles inside one component lifetime and treat their contents as opaque.
 
-### Data Management Natives
+Registries belong to the creating AMX. Unloading that script destroys its registries without further allocation. A surviving filterscript keeps its own registries across GMX. A reloaded main script receives a fresh owner attachment, even when the server reuses an AMX address. Main-thread calls are synchronous, and reserve, shrink, clear or table growth can cause noticeable work on a large record.
 
-| Native                                             | Description                                                                      |
-| -------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `bool:SetMapIndex(registry_type, id, index)`       | Links a unique `id` to an array `index` under a specific `registry_type`.        |
-| `GetMapIndex(registry_type, id)`                   | Returns the array index associated with the `id` or `INVALID_MAP_INDEX`.         |
-| `bool:RemoveMapIndex(registry_type, id)`           | Deletes the mapping for the given `id`.                                          |
-| `bool:HasMapIndex(registry_type, id)`              | Returns `true` if the `id` is currently mapped in the registry.                  |
-| `bool:ClearMapRegistry(registry_type)`             | Wipes all mappings inside the specified `registry_type`.                         |
-| `ClearAllMapRegistries()`                          | Resets and completely wipes every single registry in the component.              |
-| `bool:ReserveMapRegistry(registry_type, capacity)` | Pre-allocates memory for a registry to prevent rehashing during bulk insertions. |
+Build candidate data in a temporary registry. After checking each batch and any related Pawn state, swap the registry contents in one call and destroy the temporary handle to release the old data. Pair and memory budgets apply while both copies are live.
 
-### Statistics & Monitoring Natives
+See the [API and transaction contracts](docs/omp-index-v2-design.md#public-api), including the complete set of 20 natives and six Pawn stocks. The [one-to-many design](docs/omp-index-v2-groups-proposal.md) is a separate proposal for review.
 
-| Native                            | Description                                                              |
-| --------------------------------- | ------------------------------------------------------------------------ |
-| `CountMapRegistry(registry_type)` | Returns the exact number of mappings currently stored inside a registry. |
-| `CountAllMapRegistries()`         | Returns the total number of active registries in the storage engine.     |
+## Build and test
 
-### Debugging Natives
+Use CMake 3.25 or newer and a C++20 compiler. FetchContent resolves pinned source commits. An engine-only build has no SDK or Pawn compiler dependency. Component builds target the official 32-bit open.mp runtime.
 
-| Native                         | Description                                             |
-| ------------------------------ | ------------------------------------------------------- |
-| `bool:SetMapDebugLevel(level)` | Dynamically changes the verbosity of the plugin logger. |
-| `GetMapDebugLevel()`           | Returns the current debug level (0, 1, or 2).           |
-
-**Available Debug Levels:**
-
-- `0`: Off (Default)
-- `1`: Errors & Exceptions (Logs invalid parameters and bounds)
-- `2`: Verbose (Traces every insertion, deletion, and lookup)
-
-## Error Handling / Troubleshooting
-
-IndexWeaver does not crash or halt the server on invalid operations. Instead, it returns safe fallback values and logs errors to the open.mp server console if the debug level is set to `1` or higher.
-
-Known internal errors:
-
-- `Invalid capacity:` Attempted to reserve memory exceeding `INDEX_WEAVER_MAX_RESERVED_CAPACITY`.
-- `Lookup failed:` Attempted to retrieve an ID that does not exist (returns `INVALID_MAP_INDEX`).
-
-## Development & Testing
-
-IndexWeaver uses a modern, target-centric CMake structure (`>= 3.19`).
-
-1. Configure CMake:
+```sh
+cmake -S . -B build-engine -DOMP_INDEX_BUILD_COMPONENT=OFF
+cmake --build build-engine --config Debug
+ctest --test-dir build-engine -C Debug --output-on-failure
+```
 
 ```powershell
-# NOTE: Windows open.mp servers run in 32-bit mode. Use -A Win32 on Windows.
-cmake -S . -B build -A Win32 -DINDEX_WEAVER_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build-win32 -A Win32
+cmake --build build-win32 --config Release
+ctest --test-dir build-win32 -C Release --output-on-failure
+cmake --install build-win32 --config Release --prefix stage-win32
 ```
 
-2. Build the component:
-
-```powershell
-cmake --build build --config Release
+```sh
+cmake -S . -B build-linux-x86 -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32
+cmake --build build-linux-x86 --parallel
+ctest --test-dir build-linux-x86 --output-on-failure
+cmake --install build-linux-x86 --prefix stage-linux-x86
 ```
 
-### Running Backend Tests
+The Linux component requires an x86-capable compiler, linker and system libraries. To run the local storage comparison, enable `OMP_INDEX_BUILD_BENCHMARKS`. Enable `OMP_INDEX_SANITIZERS` on supported Linux GCC or Clang configurations and `OMP_INDEX_BUILD_FUZZERS` for the Clang sanitizer fuzz build. Reuse a populated FetchContent build directory or supply complete source overrides, including each nested SDK dependency beneath the SDK source directory. The [dependency inventory](docs/omp-index-v2-audit.md#dependency-migration-proposal) records pins and attribution.
 
-If you enabled `INDEX_WEAVER_BUILD_TESTS=ON`, you can run the internal storage unit tests and the performance stress benchmark (10 million iterations).
+## Startup configuration
 
-```powershell
-# Run the unit tests
-.\build\Release\IndexWeaverTests.exe
+All options use positive integer values under `omp_index` in the server configuration. Adjust the defaults to measured workloads on the target host.
 
-# Run the performance stress benchmark
-.\build\Release\IndexWeaverStress.exe
-```
+| Option | Default | Meaning |
+| --- | ---: | --- |
+| `max_slots` | 1,024 | Maximum materialized slots, including retired slots. |
+| `max_registries_per_amx` | 128 | Maximum live registry count for a single AMX. Must fit within `max_slots`. |
+| `max_pairs_per_registry` | 1,048,576 | Maximum active pairs in a registry. Also caps its explicit reservation target. |
+| `max_total_pairs` | 2,097,152 | Maximum active pairs across all registries, including staging registries. |
+| `max_batch_rows` | 4,096 | Maximum rows per bulk native. |
+| `max_requested_bytes` | 134,217,728 | Maximum requested bytes tracked by the manager. Includes retained capacity and simultaneous scratch and replacement allocations. |
 
-## Build and Release Process
+The memory budget covers slot metadata, owner contexts, registry objects and their live storage allocations. It also counts allocated-but-empty capacity and temporary buffers during reserve, shrink or bulk writes. Allocator metadata, native stack usage, runtime objects outside the controlled allocator and process RSS are measured separately. A reserve failure can leave additional table capacity available. It preserves the associations. Destroying a registry releases its storage and returns its slot to the free list. Slot storage is retained up to bounded high-water capacity until shutdown.
 
-- **CI/CD**: Managed via GitHub Actions (`.github/workflows/release.yml`).
-- Triggers on pushed version tags (`v*`).
-- Compiles standard 32-bit `IndexWeaver.dll` for Windows and `IndexWeaver.so` for Linux, utilizing GCC `-m32` cross-compilation on Ubuntu.
-- Automatically creates a GitHub Release containing both artifacts.
+## Migration from IndexWeaver 1.x
 
----
-
-_This project relies on the modern [open.mp SDK](https://github.com/openmultiplayer/open.mp)._
+Replace the old include and implicit integer categories with explicitly owned registries. Replace the `-1` miss convention with `IDX_ERROR_NOT_FOUND` and inspect other errors separately. Replace global category clearing with per-handle clear or destroy. Use the application lifecycle to manage other data that used to share a category or rely on a global GMX reset. The [technical audit](docs/omp-index-v2-audit.md) documents the older native sets and behavior.
