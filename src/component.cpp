@@ -1,4 +1,5 @@
 #include "omp_index/version.hpp"
+#include "pawn/event_subscription.hpp"
 #include "pawn/pawn_bridge.hpp"
 
 #include <sdk.hpp>
@@ -37,12 +38,16 @@ public:
         return {OMP_INDEX_VERSION_MAJOR, OMP_INDEX_VERSION_MINOR, OMP_INDEX_VERSION_PATCH, 0};
     }
 
-    void provideConfiguration(ILogger&, IEarlyConfig& config, bool defaults) override {
-        constexpr Limits initial{};
-        for (const auto& setting : settings) {
-            if (defaults || config.getType(setting.name) == ConfigOptionType_None) {
-                config.setInt(setting.name, static_cast<int>(initial.*(setting.limit)));
+    void provideConfiguration(ILogger& logger, IEarlyConfig& config, bool defaults) override {
+        try {
+            constexpr Limits initial{};
+            for (const auto& setting : settings) {
+                if (defaults || config.getType(setting.name) == ConfigOptionType_None) {
+                    config.setInt(setting.name, static_cast<int>(initial.*(setting.limit)));
+                }
             }
+        } catch (...) {
+            logger.printLn("omp-index: configuration registration failed");
         }
     }
 
@@ -75,12 +80,15 @@ public:
         if (!bridge_) {
             return;
         }
-        pawn_ = components->queryComponent<IPawnComponent>();
-        if (pawn_) {
-            pawn_->getEventDispatcher().addEventHandler(this);
-        } else {
+        auto* candidate = components->queryComponent<IPawnComponent>();
+        if (!candidate) {
             disconnect();
             core_->printLn("omp-index: Pawn component unavailable");
+            return;
+        }
+        if (!omp_index::pawn::subscribeEvents(pawn_, *candidate, *this)) {
+            disconnect();
+            core_->printLn("omp-index: Pawn event subscription failed");
         }
     }
 

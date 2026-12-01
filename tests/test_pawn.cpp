@@ -1,4 +1,5 @@
 #include "pawn/amx_memory.hpp"
+#include "pawn/event_subscription.hpp"
 #include "pawn/pawn_bridge.hpp"
 
 #include <algorithm>
@@ -27,6 +28,38 @@ void require(bool passed, const char* test, int line) {
 }
 
 #define REQUIRE(expression) require((expression), #expression, __LINE__)
+
+void event_subscription() {
+    struct Dispatcher {
+        enum class Result { reject, allocationFailure, accept };
+        Result result = Result::reject;
+        int calls = 0;
+
+        bool addEventHandler(int*) {
+            ++calls;
+            if (result == Result::allocationFailure) {
+                throw std::bad_alloc{};
+            }
+            return result == Result::accept;
+        }
+    };
+    struct Pawn {
+        Dispatcher dispatcher;
+        Dispatcher& getEventDispatcher() { return dispatcher; }
+    };
+
+    using omp_index::pawn::subscribeEvents;
+    Pawn candidate, other;
+    Pawn* subscribed = nullptr;
+    int handler = 0;
+    REQUIRE(!subscribeEvents(subscribed, candidate, handler) && subscribed == nullptr);
+    candidate.dispatcher.result = Dispatcher::Result::allocationFailure;
+    REQUIRE(!subscribeEvents(subscribed, candidate, handler) && subscribed == nullptr);
+    candidate.dispatcher.result = Dispatcher::Result::accept;
+    REQUIRE(subscribeEvents(subscribed, candidate, handler) && subscribed == &candidate);
+    REQUIRE(subscribeEvents(subscribed, candidate, handler) && candidate.dispatcher.calls == 3);
+    REQUIRE(!subscribeEvents(subscribed, other, handler) && subscribed == &candidate && other.dispatcher.calls == 0);
+}
 
 class FailingResource final : public std::pmr::memory_resource {
 public:
@@ -346,6 +379,7 @@ void group_dispatch() {
 } // namespace
 
 int main() {
+    event_subscription();
     bounds();
     boundary_dispatch();
     group_dispatch();
