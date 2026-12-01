@@ -6,6 +6,8 @@ The [qualification workflow](../.github/workflows/qualify.yml) accepts the full 
 
 Configure from the final clean Git checkout. Use Win32 on Windows or pass the supported `-m32` compiler and linker flags on Linux. Use a fresh output directory and pass `-DOMP_INDEX_SOURCE_COMMIT=<commit>`, where `<commit>` is the full output of `git rev-parse HEAD`. Build and install the Release configuration. The package builder checks that the stamped build matches the clean packaging checkout. Keep the ZIP and its SHA-256 sidecar next to each other and extract the ZIP into a separate stage.
 
+For container builds, use a native Linux checkout. A Windows checkout mounted into Linux can appear dirty because of line-ending conversion. The configuration preflight accepted the exact clean revision on Windows and on a Linux-native clone. It rejected a mismatched revision on Linux.
+
 Run the official pinned open.mp archive with the corresponding pinned Pawn compiler and candidate stage. Use an evidence path distinct from all earlier results.
 
 ~~~sh
