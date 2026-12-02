@@ -35,6 +35,8 @@ All public declarations and Pawn stocks are in [omp_index.inc](../include/omp_in
 
 The six Pawn stocks are `idx_validate`, `idx_insert`, `idx_update`, `idx_has`, `idx_has_index` and `idx_error_string`. Validation works on all three kinds. Insert, update and has wrap the existing pair functions. Has-index requires a bidirectional registry. Error-string is independent of any registry.
 
+`idx_get_ids_many` checks every accessed query index for nonnegative values before resolving ownership and mode, as the scalar inverse getter does. An invalid query preserves both output arrays.
+
 ## Group natives
 
 ```pawn
@@ -69,6 +71,8 @@ Group member order is unspecified. Offsets visit all members exactly once while 
 ## Statistics payloads
 
 Both layouts require a checked output buffer and write exactly their documented prefix. Insufficient declared capacity returns `IDX_ERROR_CAPACITY` and preserves the whole buffer. The mode or kind is interpreted after reading the layout ID.
+
+`idx_get_stats` checks the declared capacity, writable range and handle overlap for the common seven-cell prefix before resolving the handle. For a resolved group registry it then validates access to the complete eight-cell payload before writing anything.
 
 | Cell | Pair layout 1 with seven cells | Group layout 2 with eight cells |
 | ---: | --- | --- |

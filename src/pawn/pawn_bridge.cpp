@@ -313,6 +313,11 @@ cell AMX_NATIVE_CALL get_many(AMX* amx, const cell* p) {
             overlap(input, statuses) || overlap(values, statuses)) {
             return Status::invalid_argument;
         }
+        if constexpr (Inverse) {
+            if (std::any_of(input.begin(), input.end(), [](cell key) { return key < 0; })) {
+                return Status::invalid_argument;
+            }
+        }
         const Index* index = nullptr;
         const auto status = c.manager.resolve(c.owner, decode(handle), index);
         if (status != Status::ok) {
@@ -321,9 +326,6 @@ cell AMX_NATIVE_CALL get_many(AMX* amx, const cell* p) {
         if constexpr (Inverse) {
             if (index->mode() != Mode::bidirectional) {
                 return Status::mode;
-            }
-            if (std::any_of(input.begin(), input.end(), [](cell key) { return key < 0; })) {
-                return Status::invalid_argument;
             }
         }
         // With the range and mode checked, reads are allocation-free and each
@@ -390,7 +392,8 @@ cell AMX_NATIVE_CALL stats(AMX* amx, const cell* p) {
             return Status::capacity;
         }
         const auto handle = c.handle();
-        if (handle.empty()) {
+        auto out = c.output(2, statsCells);
+        if (handle.empty() || out.empty() || overlap(handle, out)) {
             return Status::invalid_argument;
         }
         RegistryStats data;
@@ -399,13 +402,14 @@ cell AMX_NATIVE_CALL stats(AMX* amx, const cell* p) {
             return status;
         }
         const bool groups = data.kind == RegistryKind::groups;
-        const auto fields = groups ? groupStatsCells : statsCells;
-        if (static_cast<std::size_t>(c.args[3]) < fields) {
-            return Status::capacity;
-        }
-        const auto out = c.output(2, fields);
-        if (out.empty() || overlap(handle, out)) {
-            return Status::invalid_argument;
+        if (groups) {
+            if (static_cast<std::size_t>(c.args[3]) < groupStatsCells) {
+                return Status::capacity;
+            }
+            out = c.output(2, groupStatsCells);
+            if (out.empty() || overlap(handle, out)) {
+                return Status::invalid_argument;
+            }
         }
         if (!representable(data.count) || !representable(data.firstSlots) ||
             !representable(data.secondSlots) || !representable(data.groupCount)) {

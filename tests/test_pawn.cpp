@@ -182,6 +182,18 @@ void boundary_dispatch() {
     second.cells[3] = 41;
     REQUIRE(second.call("idx_get", {handle, -21, scalar}) == Status::wrong_owner);
     REQUIRE(second.cells[3] == 41);
+    second.cells[8] = -1;
+    second.cells[4] = 43;
+    second.cells[12] = 47;
+    REQUIRE(second.call("idx_get_ids_many", {handle, 1, indices, 1, ids, 1, statuses, 1}) ==
+        Status::invalid_argument);
+    REQUIRE(second.cells[4] == 43 && second.cells[12] == 47);
+    REQUIRE(second.call("idx_get_stats", {handle, at(31), 7}) == Status::invalid_argument);
+    REQUIRE(second.call("idx_get_stats", {handle, handle, 7}) == Status::invalid_argument);
+    REQUIRE(std::equal(token.begin(), token.end(), second.cells.begin()));
+    second.cells[24] = 49;
+    REQUIRE(second.call("idx_get_stats", {handle, stats, 7}) == Status::wrong_owner);
+    REQUIRE(second.cells[24] == 49);
 
     upstream.fail = true;
     REQUIRE(first.call("idx_set", {handle, -21, 2, 0}) == Status::allocation);
@@ -228,6 +240,9 @@ void boundary_dispatch() {
     REQUIRE(first.call("idx_destroy", {handle}) == Status::ok);
     REQUIRE(std::equal(token.begin(), token.end(), first.cells.begin()));
     REQUIRE(first.call("idx_destroy", {handle}) == Status::invalid_handle);
+    first.cells[31] = 54;
+    REQUIRE(first.call("idx_get_stats", {handle, at(31), 7}) == Status::invalid_argument);
+    REQUIRE(first.cells[31] == 54);
     REQUIRE(first.call("idx_create", {1, handle}) == Status::ok);
     REQUIRE(first.cells[0] == token[0] && first.cells[1] != token[1]);
     manager.detach(&first.amx);
@@ -338,6 +353,8 @@ void group_dispatch() {
     REQUIRE(first.call("idx_get_stats", {group, stats, 7}) == Status::capacity);
     REQUIRE(std::all_of(first.cells.begin() + 22, first.cells.begin() + 31, [](auto v) { return v == 41; }));
     REQUIRE(first.call("idx_get_stats", {group, at(25), 8}) == Status::invalid_argument);
+    REQUIRE(first.call("idx_get_stats", {pair, at(25), 8}) == Status::ok);
+    std::fill_n(first.cells.begin() + 22, 9, 41);
     REQUIRE(first.call("idx_get_stats", {group, stats, 9}) == Status::ok);
     REQUIRE(first.cells[22] == 2 && first.cells[23] == 2 && first.cells[24] == 2);
     REQUIRE(first.cells[25] >= 2 && first.cells[26] >= 2 && (first.cells[27] != 0 || first.cells[28] != 0));
@@ -356,6 +373,9 @@ void group_dispatch() {
     REQUIRE(first.call("idx_set_many", {group, 0, -1, 0, -1, 0, written, 0}) == Status::mode);
     REQUIRE(first.call("idx_get_many", {group, 0, -1, 0, -1, 0, -1, 0}) == Status::mode);
     REQUIRE(first.call("idx_get_ids_many", {group, 0, -1, 0, -1, 0, -1, 0}) == Status::mode);
+    first.cells[10] = -1;
+    REQUIRE(first.call("idx_get_ids_many", {group, 1, at(10), 1, members, 1, written, 1}) ==
+        Status::invalid_argument);
     REQUIRE(first.call("idx_remove_many", {group, 0, -1, 0, written}) == Status::mode);
     REQUIRE(first.call("idx_group_set", {pair, low, low, 0}) == Status::mode);
     REQUIRE(first.call("idx_group_get_key", {pair, low, key}) == Status::mode && first.cells[9] == 2);
