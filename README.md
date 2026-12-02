@@ -15,6 +15,7 @@ Compile the script with `#include <omp_index>`. Keep one handle array for each r
 #include <omp_index>
 
 new g_ClanIndex[IDX_HANDLE_CELLS];
+new bool:g_ClanIndexCreated;
 
 main() {}
 
@@ -22,38 +23,38 @@ public OnGameModeInit() {
 	new IDX_STATUS:status = idx_create(IDX_BIJECTIVE, g_ClanIndex);
 
 	if (status != IDX_OK) {
-		printf("[Index] Clan index creation failed: %d", _:status);
+		printf("[Index] Registry creation failed: %d", _:status);
 		return 1;
 	}
 
+	g_ClanIndexCreated = true;
+
 	new const clans[] = {12, 25, 48, 72, 105};
+	new const indices[] = {0, 1, 2, 3, 4};
+	new failed_row = -1;
 
-	for (new i = 0; i < sizeof(clans); i++) {
-		status = idx_insert(g_ClanIndex, clans[i], i);
+	status = idx_set_many(g_ClanIndex, sizeof(clans), clans, sizeof(clans), indices, sizeof(indices), failed_row, IDX_INSERT_ONLY);
 
-		if (status != IDX_OK) {
-			printf("[Index] Failed to index clan: %d", clans[i]);
-		}
+	if (status != IDX_OK) {
+		printf("[Index] Clan loading failed: status=%d row=%d", _:status, failed_row);
+	} else {
+		printf("[Index] Loaded %d clans.", sizeof(clans));
 	}
 
 	return 1;
 }
 
-stock GetClanIndex(clanid) {
-	new index;
-
-	if (idx_get(g_ClanIndex, clanid, index) != IDX_OK) {
-		return -1;
-	}
-
-	return index;
+stock IDX_STATUS:GetClanIndex(clanid, &index) {
+	return idx_get(g_ClanIndex, clanid, index);
 }
 
 public OnGameModeExit() {
+	if (!g_ClanIndexCreated) return 1;
+
 	new IDX_STATUS:status = idx_destroy(g_ClanIndex);
 
 	if (status != IDX_OK) {
-		printf("[Index] Clan index destruction failed: %d", _:status);
+		printf("[Index] Registry destruction failed: %d", _:status);
 	}
 
 	return 1;
