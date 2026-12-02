@@ -2,14 +2,14 @@
 
 The development candidate implements the approved 24 natives and six Pawn stocks. Direct, bidirectional and group records share the same free list, 64-bit generations, owner lifecycle and component resource budget. See the [complete API and compatibility matrix](omp-index-v2-api.md), [group architecture](omp-index-v2-groups.md), [storage evaluation](omp-index-v2-storage.md) and [historical audit](omp-index-v2-audit.md).
 
-## Current x86 candidate
+## Recorded x86 candidate
 
 | Platform | Tested component SHA-256 | Verified development archive SHA-256 |
 | --- | --- | --- |
 | Windows x86 | `0651aec337cae0e716d87e4052e537a0864070da0eff37200ff5e49971e41fc2` | `2f69720093fe0c02cd85c2c766a3f74e9d21169a30b86aed1307c78966466e41` |
 | Linux x86 | `3d6bc46041213c8eb1fc22bd31b96183f1f24c583c82339db9b966db3febe096` | `59b1b07ef094aff844fb03df4f6e1eb874c4f463be5e3fbb20c8ffd1eeb42625` |
 
-The package verifier checks the v2.0.0 include metadata, binary architecture, install manifest, licenses and file digests before the runtime runner starts. The current binaries ran on official open.mp `1.6.7.3218`. Pawn 3.10.11 was built from `29f1a8c7fd2e01929807cd8c50353fbc93bbd651`. The compiler accepted the examples with warnings treated as errors. Runtime status and lifecycle checks provide separate execution evidence. [Host and pins](omp-index-v2-audit.md#runtime-and-qualification-proposal)
+The package verifier checks the v2.0.0 include metadata, binary architecture, install manifest, licenses and file digests before the runtime runner starts. The binaries identified above were built before the naming change and ran on official open.mp `1.6.7.3218`. Pawn 3.10.11 was built from `29f1a8c7fd2e01929807cd8c50353fbc93bbd651`. The compiler accepted the examples with warnings treated as errors. Runtime status and lifecycle checks provide separate execution evidence. [Host and pins](omp-index-v2-audit.md#runtime-and-qualification-proposal)
 
 | Gate | Status | Evidence |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ The package verifier checks the v2.0.0 include metadata, binary architecture, in
 | Storage and maximum-size native batch comparisons | PASS | Historical and current pair engines on the same trace, two x86 group storage matrices, and 128 × 4,096 inputs per Pawn operation. Pair p99 registered 1 ms in both servers. Group pages crossed zero timer ticks at the one-millisecond resolution. [Group and native measurements](measurements/groups-x86/README.md), [historical pair comparison](omp-index-v2-storage.md#exact-historical-engine-trace-on-linux-x86) |
 | Final backend selection | COMPLETE | The controlled Windows and Linux x86 comparison selected the first-party scalar 75% table. The recorded historical miss and remove regressions, native coverage and memory tradeoffs remain part of the decision. [Controlled results](measurements/engine-selection-x86/README.md) |
 | Final adversarial audit and candidate freeze | PENDING | Review the selected implementation and validate any resulting fixes before building the final immutable packages. |
-| Continuous 24-hour qualification of final exact binary | PENDING | Requires the completed final audit and candidate freeze. Current group binaries have short runtime evidence. |
+| Continuous 24-hour qualification of final exact binary | PENDING | Requires the completed final audit and candidate freeze. The recorded group binaries have short runtime evidence. |
 
 ## Default budget and lifecycle
 

@@ -1,4 +1,4 @@
-"""Run and qualify an installed omp-index component on the pinned open.mp runtime."""
+"""Run and qualify the installed Index component on the pinned open.mp runtime."""
 
 import argparse
 import ctypes
@@ -177,6 +177,15 @@ def run_server(server, args, result):
 
 
 def verify_log(output, args, result):
+    binary = PLATFORMS[result["platform"]]
+    loaded = re.findall(
+        r"(?m)^[ \t]*Successfully loaded component Index \([^)]+\) with UID 66a7b41ca0d8f3cf$",
+        output,
+    )
+    # The loader reports successful construction before inserting each component by UID.
+    expected_loads = 2 if args.verify_duplicate_uid else 1
+    if output.splitlines().count(f"Loading component {binary}") != 1 or len(loaded) != expected_loads:
+        raise ValueError(f"The official loader did not report loading {binary} as Index with the expected UID")
     expected = {
         "idx-runtime: gamemode passed": 3,
         "idx-runtime: group associations passed": 3,
@@ -263,11 +272,11 @@ def main():
             if sha256(target) != result["component_sha256"]:
                 raise ValueError("Runtime component bytes differ from the installed candidate")
             if args.verify_duplicate_uid:
-                shutil.copy2(target, target.with_stem("omp-index-duplicate"))
+                shutil.copy2(target, target.with_stem(f"{target.stem}-duplicate"))
             result["pawn_inputs"] = compile_examples(args, server.parent, temporary)
             result["include_sha256"] = sha256(args.stage / "include" / "omp_index.inc")
             config = {
-                "name": "omp-index isolated integration",
+                "name": "Index isolated integration",
                 "announce": False,
                 "enable_query": False,
                 "network": {"bind": "127.0.0.1", "port": loopback_port()},

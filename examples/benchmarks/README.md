@@ -9,11 +9,11 @@ Build the x86 Release component and the pinned Pawn compiler for 32-bit cells. F
 ```sh
 python scripts/openmp_benchmark.py \
   --archive out/open.mp-linux-x86.tar.gz \
-  --component build/omp-index.so \
+  --component build/Index.so \
   --pawncc build-pawn/pawncc \
   --evidence out/pawn-benchmark
 ```
 
-On Linux, make the freshly built `libpawnc.so` available to `pawncc`, for example by adding its directory to `LD_LIBRARY_PATH`. Use the Windows ZIP, DLL and executable on Windows.
+On Linux, make the freshly built `libpawnc.so` available to `pawncc`, for example by adding its directory to `LD_LIBRARY_PATH`. Use the Windows ZIP, `Index.dll` and `pawncc.exe` on Windows.
 
 By default, the driver repeats each case five times at 100, 1,000, 10,000 and 100,000 mappings. The fixture limits linear scanning to at most 10,000 mappings by default. Repeat `--size` for a size subset or tune the effort with `--passes`, `--repeats`, and `--linear-up-to`. The driver preserves raw CSVs, server logs, Pawn compiler logs, and metadata with artifact SHA-256 hashes. Use an isolated test server. The workload measures aggregate lookup time on the server thread, separately from timing individual-operation percentiles, storage allocation and growth, or full server tick latency.

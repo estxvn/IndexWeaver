@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+from package import REQUIRED_FILES, verify_contents
 from qualification_evidence import exact_package, rss_summary, verify_workload
 
 
@@ -87,6 +88,25 @@ class ContinuityTests(unittest.TestCase):
 
 
 class ProvenanceTests(unittest.TestCase):
+    def test_package_requires_exact_component_binary(self):
+        build = {"project": "omp-index", "version": "2.0.0", "dependencies": {}}
+        payload = {name: b"" for name in REQUIRED_FILES}
+        payload["build-info.json"] = json.dumps(build).encode()
+        payload["include/omp_index.inc"] = b'#define IDX_INCLUDE_VERSION "2.0.0"\n'
+        for platform, extension in (("windows-x86", "dll"), ("linux-x86", "so")):
+            with self.subTest(platform=platform), patch("package.require_x86") as require_x86:
+                expected = f"components/Index.{extension}"
+                old = f"components/omp-index.{extension}"
+                current = payload | {expected: b"Index binary"}
+                self.assertEqual(verify_contents(current.__getitem__, set(current), platform), build)
+                require_x86.assert_called_once_with(b"Index binary", platform)
+                stale = payload | {old: b"old binary"}
+                with self.assertRaisesRegex(ValueError, "Missing package inputs"):
+                    verify_contents(stale.__getitem__, set(stale), platform)
+                mixed = current | stale
+                with self.assertRaisesRegex(ValueError, "Unexpected package components"):
+                    verify_contents(mixed.__getitem__, set(mixed), platform)
+
     def test_rejects_mixed_stage_and_source_revisions(self):
         expected = "8" * 40
         with tempfile.TemporaryDirectory() as temporary:

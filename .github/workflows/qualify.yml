@@ -1,4 +1,4 @@
-name: Continuous 24-hour runtime qualification
+name: Index continuous 24-hour runtime qualification
 
 on:
   workflow_dispatch:

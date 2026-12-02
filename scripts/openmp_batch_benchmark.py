@@ -71,7 +71,7 @@ def run(args, platform, fixture, include):
         compiler_log.write_bytes(result.stdout)
         result.check_returncode()
         config = {
-            "name": "omp-index isolated batch latency", "announce": False, "enable_query": False,
+            "name": "Index isolated batch latency", "announce": False, "enable_query": False,
             "network": {"bind": "127.0.0.1", "port": loopback_port()},
             "artwork": {"enable": False}, "rcon": {"enable": False},
             "pawn": {"main_scripts": ["pawn_batch_p99 1"], "side_scripts": [], "legacy_plugins": []},

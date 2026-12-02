@@ -13,7 +13,7 @@ import zipfile
 from download_runtime import sha256
 
 
-PLATFORMS = {"windows-x86": "omp-index.dll", "linux-x86": "omp-index.so"}
+PLATFORMS = {"windows-x86": "Index.dll", "linux-x86": "Index.so"}
 REQUIRED_FILES = {
     "build-info.json", "include/omp_index.inc", "LICENSE", "README.md",
     "docs/omp-index-v2-audit.md", "docs/omp-index-v2-design.md",
@@ -35,10 +35,15 @@ def require_x86(blob, platform):
 
 
 def verify_contents(read, names, platform):
-    missing = (REQUIRED_FILES | {f"components/{PLATFORMS[platform]}"}) - names
+    component = f"components/{PLATFORMS[platform]}"
+    missing = (REQUIRED_FILES | {component}) - names
     if missing:
         raise ValueError(f"Missing package inputs: {', '.join(sorted(missing))}")
-    require_x86(read(f"components/{PLATFORMS[platform]}"), platform)
+    binaries = {name for name in names if name.lower().startswith("components/")
+                and name.lower().endswith((".dll", ".so"))}
+    if binaries != {component}:
+        raise ValueError(f"Unexpected package components: {', '.join(sorted(binaries - {component}))}")
+    require_x86(read(component), platform)
     build = json.loads(read("build-info.json"))
     if build["project"] != "omp-index" or any(
         not re.fullmatch("[0-9a-f]{40}", revision) for revision in build["dependencies"].values()

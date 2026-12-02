@@ -65,6 +65,6 @@ The p99 is the nearest rank of the raw integer millisecond readings from Pawn `G
 
 ~~~sh
 python3 scripts/openmp_batch_benchmark.py --archive /path/to/official-runtime \
-  --component /path/to/extracted/omp-index.so --pawncc /path/to/pawncc \
+  --component /path/to/extracted/components/Index.so --pawncc /path/to/pawncc \
   --evidence /tmp/omp-index-batch --samples 128
 ~~~

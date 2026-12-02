@@ -97,7 +97,12 @@ if(OMP_INDEX_BUILD_COMPONENT)
     add_subdirectory("${omp_sdk_SOURCE_DIR}" "${omp_sdk_BINARY_DIR}" EXCLUDE_FROM_ALL SYSTEM)
     add_library(omp-index MODULE src/component.cpp src/pawn/pawn_bridge.cpp)
     target_link_libraries(omp-index PRIVATE omp_index_core omp_index_pawn_headers OMP-SDK)
-    set_target_properties(omp-index PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    set_target_properties(omp-index PROPERTIES
+        OUTPUT_NAME "Index"
+        PREFIX ""
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON
+    )
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(omp-index PRIVATE -Wl,--no-undefined)
     endif()

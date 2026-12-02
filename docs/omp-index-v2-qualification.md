@@ -8,7 +8,7 @@ Configure from the final clean Git checkout. Use Win32 on Windows or pass the su
 
 For container builds, use a native Linux checkout. A Windows checkout mounted into Linux can appear dirty because of line-ending conversion. The configuration preflight accepted the exact clean revision on Windows and on a Linux-native clone. It rejected a mismatched revision on Linux.
 
-Run the official pinned open.mp archive with the corresponding pinned Pawn compiler and candidate stage. Use an evidence path distinct from all earlier results.
+Run the official pinned open.mp archive with the corresponding pinned Pawn compiler and candidate stage. The stage contains `components/Index.dll` on Windows or `components/Index.so` on Linux and `include/omp_index.inc` on both platforms. Use an evidence path distinct from all earlier results.
 
 ~~~sh
 python scripts/openmp_integration.py \

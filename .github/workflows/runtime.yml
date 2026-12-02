@@ -1,4 +1,4 @@
-name: Candidate package and official runtime
+name: Index candidate package and official runtime
 
 on:
   workflow_call:
@@ -47,7 +47,7 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo apt-get update
           sudo apt-get install -y gcc-multilib g++-multilib libatomic1:i386 libstdc++6:i386
-      - name: Configure the x86 release component
+      - name: Configure the Index x86 release component
         run: |
           revision=$(git rev-parse HEAD)
           if [[ "$INDEX_SOAK_SECONDS" != 0 && "$INDEX_EXPECTED_COMMIT" != "$revision" ]]; then
@@ -76,7 +76,7 @@ jobs:
           python scripts/package.py build --stage build/stage --platform "$INDEX_PLATFORM" --out build/dist
           python scripts/package.py verify --archive build/dist/omp-index-*-"$INDEX_PLATFORM".zip --platform "$INDEX_PLATFORM"
           python -m zipfile -e build/dist/omp-index-*-"$INDEX_PLATFORM".zip build/packaged
-      - name: Test the packaged component in open.mp
+      - name: Verify the packaged Index component in open.mp
         run: |
           compiler=build-pawn/pawncc
           if [[ "$RUNNER_OS" == Windows ]]; then compiler=build-pawn/Release/pawncc.exe; fi

@@ -6,7 +6,7 @@ Version 2.0.0 is under development. See the [validation record](docs/omp-index-v
 
 ## Installation
 
-Use a Windows x86 or Linux x86 build alongside the matching open.mp server. Place `omp-index.dll` or `omp-index.so` in `components/` and add `omp_index.inc` to the Pawn include path. Remove the previous IndexWeaver binary when upgrading. Both component versions use the same open.mp UID, and the loader accepts one component per UID.
+Use a Windows x86 or Linux x86 build alongside the matching open.mp server. Place `Index.dll` on Windows or `Index.so` on Linux in `components/`, and add `omp_index.inc` to the Pawn include path. The server reports the component as `Index`. When upgrading, remove any previous omp-index or IndexWeaver binary from `components/`. These builds share the same open.mp UID, and the loader accepts one component per UID.
 
 Compile the script with `#include <omp_index>`. Keep one handle array for each registry and check the returned `IDX_STATUS` before using any output.
 

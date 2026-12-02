@@ -1,4 +1,4 @@
-"""Compare Pawn lookups with omp-index inside the official x86 open.mp server."""
+"""Compare Pawn lookups with Index inside the official x86 open.mp server."""
 
 import argparse
 import csv
@@ -68,7 +68,7 @@ def run_size(args, platform, size):
         output.with_suffix(".pawn.log").write_bytes(compiler.stdout)
         compiler.check_returncode()
         config = {
-            "name": "omp-index isolated Pawn benchmark", "announce": False, "enable_query": False,
+            "name": "Index isolated Pawn benchmark", "announce": False, "enable_query": False,
             "network": {"bind": "127.0.0.1", "port": loopback_port()},
             "artwork": {"enable": False}, "rcon": {"enable": False},
             "pawn": {"main_scripts": ["pawn_lookup 1"], "side_scripts": [], "legacy_plugins": []},

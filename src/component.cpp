@@ -32,7 +32,7 @@ public:
 
     ~IndexComponent() override { disconnect(); }
 
-    StringView componentName() const override { return "omp-index"; }
+    StringView componentName() const override { return "Index"; }
 
     SemanticVersion componentVersion() const override {
         return {OMP_INDEX_VERSION_MAJOR, OMP_INDEX_VERSION_MINOR, OMP_INDEX_VERSION_PATCH, 0};
@@ -47,7 +47,7 @@ public:
                 }
             }
         } catch (...) {
-            logger.printLn("omp-index: configuration registration failed");
+            logger.printLn("Index: configuration registration failed");
         }
     }
 
@@ -58,21 +58,21 @@ public:
             for (const auto& setting : settings) {
                 auto* value = core_->getConfig().getInt(setting.name);
                 if (!value || *value <= 0) {
-                    core_->printLn("omp-index: expected a positive integer at %s", setting.name);
+                    core_->printLn("Index: expected a positive integer at %s", setting.name);
                     return;
                 }
                 limits.*(setting.limit) = static_cast<std::size_t>(*value);
             }
             if (!limits.valid()) {
-                core_->printLn("omp-index: invalid combination of resource limits");
+                core_->printLn("Index: invalid combination of resource limits");
                 return;
             }
             manager_.emplace(limits);
             bridge_.emplace(*manager_);
-            core_->printLn("omp-index " OMP_INDEX_VERSION ": loaded");
+            core_->printLn("Index " OMP_INDEX_VERSION ": loaded");
         } catch (...) {
             disconnect();
-            core_->printLn("omp-index: initialization failed");
+            core_->printLn("Index: initialization failed");
         }
     }
 
@@ -83,12 +83,12 @@ public:
         auto* candidate = components->queryComponent<IPawnComponent>();
         if (!candidate) {
             disconnect();
-            core_->printLn("omp-index: Pawn component unavailable");
+            core_->printLn("Index: Pawn component unavailable");
             return;
         }
         if (!omp_index::pawn::subscribeEvents(pawn_, *candidate, *this)) {
             disconnect();
-            core_->printLn("omp-index: Pawn event subscription failed");
+            core_->printLn("Index: Pawn event subscription failed");
         }
     }
 
@@ -123,7 +123,7 @@ public:
             attached = Status::internal;
         }
         manager_->detach(amx);
-        core_->printLn("omp-index: failed to attach Pawn script (status %d, registration %d)",
+        core_->printLn("Index: failed to attach Pawn script (status %d, registration %d)",
                        static_cast<int>(attached), registered);
     }
 
