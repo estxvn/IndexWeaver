@@ -14,47 +14,46 @@ Compile the script with `#include <omp_index>`. Keep one handle array for each r
 #include <open.mp>
 #include <omp_index>
 
-new g_ClanMembers[IDX_HANDLE_CELLS];
+new g_ClanIndex[IDX_HANDLE_CELLS];
 
 main() {}
 
 public OnGameModeInit() {
-	new IDX_STATUS:status = idx_group_create(g_ClanMembers);
+	new IDX_STATUS:status = idx_create(IDX_BIJECTIVE, g_ClanIndex);
 
 	if (status != IDX_OK) {
-		printf("[Index] Clan registry creation failed: %d", _:status);
+		printf("[Index] Clan index creation failed: %d", _:status);
 		return 1;
 	}
 
-	// Associate account IDs with clan IDs.
-	if (idx_group_set(g_ClanMembers, 101, 1) != IDX_OK ||
-		idx_group_set(g_ClanMembers, 205, 1) != IDX_OK ||
-		idx_group_set(g_ClanMembers, 308, 2) != IDX_OK) {
-		print("[Index] Failed to register clan members.");
-		return 1;
-	}
+	new const clans[] = {12, 25, 48, 72, 105};
 
-	new clanid, members[8], written, total;
+	for (new i = 0; i < sizeof(clans); i++) {
+		status = idx_insert(g_ClanIndex, clans[i], i);
 
-	if (idx_group_get_key(g_ClanMembers, 101, clanid) == IDX_OK &&
-		idx_group_read(g_ClanMembers, clanid, 0, members, sizeof(members), written, total) == IDX_OK) {
-		printf("[Index] Clan %d has %d members.", clanid, total);
-
-		for (new i = 0; i < written; i++) {
-			printf("[Index] Account ID: %d", members[i]);
+		if (status != IDX_OK) {
+			printf("[Index] Failed to index clan: %d", clans[i]);
 		}
-	} else {
-		print("[Index] Failed to read clan members.");
 	}
 
 	return 1;
 }
 
+stock GetClanIndex(clanid) {
+	new index;
+
+	if (idx_get(g_ClanIndex, clanid, index) != IDX_OK) {
+		return -1;
+	}
+
+	return index;
+}
+
 public OnGameModeExit() {
-	new IDX_STATUS:status = idx_destroy(g_ClanMembers);
+	new IDX_STATUS:status = idx_destroy(g_ClanIndex);
 
 	if (status != IDX_OK) {
-		printf("[Index] Clan registry destruction failed: %d", _:status);
+		printf("[Index] Clan index destruction failed: %d", _:status);
 	}
 
 	return 1;
