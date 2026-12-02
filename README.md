@@ -14,36 +14,54 @@ Compile the script with `#include <omp_index>`. Keep one handle array for each r
 #include <open.mp>
 #include <omp_index>
 
-new AccountIndex[IDX_HANDLE_CELLS];
+new g_ClanMembers[IDX_HANDLE_CELLS];
 
-public OnGameModeInit()
-{
-    new IDX_STATUS:status = idx_create(IDX_BIJECTIVE, AccountIndex);
-    if (status != IDX_OK)
-    {
-        printf("Account index creation failed (%d)", _:status);
-        return 0;
-    }
-    return 1;
+main() {}
+
+public OnGameModeInit() {
+	new IDX_STATUS:status = idx_group_create(g_ClanMembers);
+
+	if (status != IDX_OK) {
+		printf("[Index] Clan registry creation failed: %d", _:status);
+		return 1;
+	}
+
+	// Associate account IDs with clan IDs.
+	if (idx_group_set(g_ClanMembers, 101, 1) != IDX_OK ||
+		idx_group_set(g_ClanMembers, 205, 1) != IDX_OK ||
+		idx_group_set(g_ClanMembers, 308, 2) != IDX_OK) {
+		print("[Index] Failed to register clan members.");
+		return 1;
+	}
+
+	new clanid, members[8], written, total;
+
+	if (idx_group_get_key(g_ClanMembers, 101, clanid) == IDX_OK &&
+		idx_group_read(g_ClanMembers, clanid, 0, members, sizeof(members), written, total) == IDX_OK) {
+		printf("[Index] Clan %d has %d members.", clanid, total);
+
+		for (new i = 0; i < written; i++) {
+			printf("[Index] Account ID: %d", members[i]);
+		}
+	} else {
+		print("[Index] Failed to read clan members.");
+	}
+
+	return 1;
 }
 
-stock IDX_STATUS:BindAccount(account_id, playerid)
-{
-    return idx_insert(AccountIndex, account_id, playerid);
-}
+public OnGameModeExit() {
+	new IDX_STATUS:status = idx_destroy(g_ClanMembers);
 
-public OnGameModeExit()
-{
-    new IDX_STATUS:status = idx_destroy(AccountIndex);
-    if (status != IDX_OK)
-    {
-        printf("Account index teardown returned %d", _:status);
-    }
-    return 1;
+	if (status != IDX_OK) {
+		printf("[Index] Clan registry destruction failed: %d", _:status);
+	}
+
+	return 1;
 }
 ```
 
-An ID may use every signed Pawn cell value. The stored index must be nonnegative. Check the result and the bounds of any Pawn array before indexing it. The script owns the lifetime and identifiers of players, vehicles and other entities, the synchronization with its arrays and database, and treatment of every status. A successful lookup gives the stored index and does not establish that an engine entity or external database row still exists.
+IDs and group keys may use every signed Pawn cell value. For direct and bidirectional registries, the stored index must be nonnegative. Check the result and the bounds of any Pawn array before indexing it. The script owns the lifetime and identifiers of players, vehicles and other entities, the synchronization with its arrays and database, and treatment of every status. A successful lookup gives the stored index and does not establish that an engine entity or external database row still exists.
 
 The [examples](examples/) cover account ↔ player lookup, staged reloads and properties grouped by owner. For PostgreSQL or any other database, validate that IDs fit into a signed Pawn cell before using them as keys, and keep the application arrays synchronized with the successful registry update.
 
