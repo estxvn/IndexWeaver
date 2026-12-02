@@ -83,6 +83,25 @@ cmake --install build-linux-x86 --prefix stage-linux-x86
 
 The Linux component requires an x86-capable compiler, linker and system libraries. To run the local storage comparison, enable `OMP_INDEX_BUILD_BENCHMARKS`. Enable `OMP_INDEX_SANITIZERS` on supported Linux GCC or Clang configurations and `OMP_INDEX_BUILD_FUZZERS` for the Clang sanitizer fuzz build. Reuse a populated FetchContent build directory or supply complete source overrides, including each nested SDK dependency beneath the SDK source directory. The [dependency inventory](docs/omp-index-v2-audit.md#dependency-migration-proposal) records pins and attribution.
 
+CTest lists independently runnable cases under the `index`, `groups`, `registry` and `pawn` labels. The test executables also accept one exact scenario name and run their entire group when called with no arguments. Checks stay active in Debug and Release.
+
+```sh
+ctest --test-dir build -C Release --show-only
+ctest --test-dir build -C Release -R '^index\.transactions$' --output-on-failure --no-tests=error
+ctest --test-dir build -C Release -L '^fault-injection$' --output-on-failure --no-tests=error
+ctest --test-dir build -C Release -LE '^heavy$' --output-on-failure --no-tests=error
+ctest --test-dir build -C Release -L '^heavy$' --output-on-failure --no-tests=error
+```
+
+The `heavy` tests exercise the full default staging limits in Release and RelWithDebInfo. The ordinary `stress` case runs a fixed operation count. The pinned Pawn headers enable mock-AMX tests on host builds with `OMP_INDEX_BUILD_PAWN_TESTS=ON`. Real lifecycle integration uses the x86 package, the pinned open.mp server and Pawn compiler, as described in the [qualification instructions](docs/omp-index-v2-qualification.md).
+
+On Linux, use matching Clang, `llvm-profdata` and `llvm-cov` versions for source-based coverage. The script writes JSON, a text summary, HTML annotations and JUnit to the new output directory. Its source scope is the standalone core and Pawn adapter.
+
+```sh
+CC=clang-18 CXX=clang++-18 LLVM_COV=llvm-cov-18 LLVM_PROFDATA=llvm-profdata-18 \
+  bash scripts/measure_coverage.sh build-coverage
+```
+
 ## Startup configuration
 
 All options use positive integer values under `omp_index` in the server configuration. Adjust the defaults to measured workloads on the target host.

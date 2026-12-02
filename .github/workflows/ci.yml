@@ -49,13 +49,18 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE="$INDEX_CONFIG" -DOMP_INDEX_BUILD_COMPONENT=OFF \
             -DOMP_INDEX_BUILD_PAWN_TESTS="$pawn" "${flags[@]}"
       - run: cmake --build build --config "$INDEX_CONFIG" --parallel 2
-      - run: ctest --test-dir build -C "$INDEX_CONFIG" --output-on-failure --output-junit tests.xml
+      - name: Deterministic scenarios
+        run: ctest --test-dir build -C "$INDEX_CONFIG" -LE '^heavy$' --no-tests=error --output-on-failure --output-junit tests.xml
+      - name: Large-capacity scenarios
+        if: matrix.config == 'Release' && matrix.arch == 'x64'
+        run: ctest --test-dir build -C Release -L '^heavy$' --no-tests=error --output-on-failure --output-junit heavy.xml
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: engine-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.config }}
           path: |
             build/tests.xml
+            build/heavy.xml
             build/Testing/Temporary/LastTest.log
 
   sanitizer:
@@ -72,7 +77,7 @@ jobs:
           persist-credentials: false
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DOMP_INDEX_BUILD_COMPONENT=OFF -DOMP_INDEX_BUILD_PAWN_TESTS=ON -DOMP_INDEX_BUILD_FUZZERS=ON -DOMP_INDEX_SANITIZERS=ON
       - run: cmake --build build --parallel 2
-      - run: ctest --test-dir build --output-on-failure --output-junit tests.xml
+      - run: ctest --test-dir build -C Debug --no-tests=error --output-on-failure --output-junit tests.xml
       - name: Model-based fuzzing
         shell: bash
         run: |
@@ -98,6 +103,26 @@ jobs:
             sanitizer-stress.log
             build/tests.xml
             build/Testing/Temporary/LastTest.log
+
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CC: clang-18
+      CXX: clang++-18
+      LLVM_COV: llvm-cov-18
+      LLVM_PROFDATA: llvm-profdata-18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y clang-18 llvm-18
+      - run: bash scripts/measure_coverage.sh build-coverage
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: llvm-owned-source-coverage
+          path: build-coverage/evidence/
 
   benchmark:
     runs-on: ubuntu-24.04

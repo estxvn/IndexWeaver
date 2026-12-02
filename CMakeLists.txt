@@ -122,30 +122,53 @@ endif()
 
 if(OMP_INDEX_BUILD_TESTS OR OMP_INDEX_BUILD_PAWN_TESTS)
     enable_testing()
-    function(omp_index_test target test_name)
+    function(omp_index_test_binary target)
         add_executable(${target} ${ARGN})
         target_link_libraries(${target} PRIVATE omp_index_core)
         omp_index_target(${target})
-        add_test(NAME ${test_name} COMMAND ${target})
-        set_tests_properties(${test_name} PROPERTIES TIMEOUT 180)
+    endfunction()
+    function(omp_index_test_scenarios target domain)
+        foreach(scenario IN LISTS ARGN)
+            add_test(NAME ${domain}.${scenario} COMMAND ${target} ${scenario})
+            set_tests_properties(${domain}.${scenario} PROPERTIES
+                LABELS "${domain};deterministic" TIMEOUT 180)
+        endforeach()
     endfunction()
 endif()
 
 if(OMP_INDEX_BUILD_TESTS)
-    omp_index_test(omp_index_tests index tests/test_index.cpp)
-    omp_index_test(omp_index_groups_tests groups tests/test_groups.cpp)
-    omp_index_test(omp_index_registry_tests registry tests/test_registry.cpp)
-    omp_index_test(omp_index_stress stress tests/test_stress.cpp)
+    omp_index_test_binary(omp_index_tests tests/test_index.cpp)
+    omp_index_test_scenarios(omp_index_tests index direct inverse-swap transactions allocation-failures
+        reference-direct reference-bidirectional collision-wraparound scalar-capacity conditional-boundaries)
+    omp_index_test_binary(omp_index_groups_tests tests/test_groups.cpp)
+    omp_index_test_scenarios(omp_index_groups_tests groups operations-pagination clear-shrink-swap
+        allocation-failures slot-reuse-heap-growth shrink-rollback reference-model pagination-boundaries)
+    omp_index_test_binary(omp_index_registry_tests tests/test_registry.cpp)
+    omp_index_test_scenarios(omp_index_registry_tests registry ownership generation-retirement
+        allocation-and-churn quotas-and-swap transient-budget peak-accounting limits-and-owner-budget
+        slot-growth-rollback groups-and-budgets)
+    set_property(TEST registry.transient-budget registry.peak-accounting registry.limits-and-owner-budget
+        registry.slot-growth-rollback registry.allocation-and-churn APPEND PROPERTY LABELS memory)
+    set_property(TEST index.reference-direct index.reference-bidirectional groups.reference-model
+        APPEND PROPERTY LABELS reference-model)
+    set_property(TEST index.allocation-failures groups.allocation-failures groups.shrink-rollback
+        registry.allocation-and-churn registry.slot-growth-rollback APPEND PROPERTY LABELS fault-injection)
+    omp_index_test_binary(omp_index_stress tests/test_stress.cpp)
+    add_test(NAME stress COMMAND omp_index_stress)
+    set_tests_properties(stress PROPERTIES LABELS "deterministic;stress" TIMEOUT 180)
     add_test(NAME staged_budget COMMAND omp_index_stress --stage-fixture
         CONFIGURATIONS Release RelWithDebInfo)
     add_test(NAME group_staged_hot COMMAND omp_index_stress --group-stage hot
         CONFIGURATIONS Release RelWithDebInfo)
     add_test(NAME group_staged_singletons COMMAND omp_index_stress --group-stage singletons
         CONFIGURATIONS Release RelWithDebInfo)
-    set_tests_properties(staged_budget group_staged_hot group_staged_singletons PROPERTIES TIMEOUT 180)
+    set_tests_properties(staged_budget group_staged_hot group_staged_singletons PROPERTIES
+        LABELS "heavy;stress;capacity" TIMEOUT 180)
 endif()
 if(OMP_INDEX_BUILD_PAWN_TESTS)
-    omp_index_test(omp_index_pawn_tests pawn_boundary tests/test_pawn.cpp src/pawn/pawn_bridge.cpp)
+    omp_index_test_binary(omp_index_pawn_tests tests/test_pawn.cpp src/pawn/pawn_bridge.cpp)
+    omp_index_test_scenarios(omp_index_pawn_tests pawn event_subscription bounds boundary_dispatch
+        group_dispatch registration_and_handles batch_contract resource_errors)
     target_link_libraries(omp_index_pawn_tests PRIVATE omp_index_pawn_headers)
 endif()
 if(OMP_INDEX_BUILD_BENCHMARKS)

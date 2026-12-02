@@ -1,8 +1,7 @@
 #include "core/registry.hpp"
+#include "support/test.hpp"
 
 #include <array>
-#include <cstdlib>
-#include <iostream>
 #include <limits>
 #include <memory_resource>
 #include <new>
@@ -24,15 +23,7 @@ public:
 
 namespace {
 
-void check(bool condition, const char* expression, int line)
-{
-    if (!condition) {
-        std::cerr << "Registry test failed at line " << line << ": " << expression << '\n';
-        std::exit(1);
-    }
-}
-
-#define CHECK(...) check((__VA_ARGS__), #__VA_ARGS__, __LINE__)
+#define CHECK(...) omp_index::test::check((__VA_ARGS__), #__VA_ARGS__)
 
 class FaultResource final : public std::pmr::memory_resource {
 public:
@@ -285,6 +276,128 @@ void transientBudget()
     CHECK(constrained.stats().budgetRejections == 1 && constrained.stats().allocationFailures == 0);
 }
 
+void peakAccounting()
+{
+    FaultResource upstream;
+    Manager manager{{}, &upstream};
+    int owner, laterOwner;
+    CHECK(manager.attach(&owner) == Status::ok);
+    const auto metadataBytes = manager.stats().requestedBytes;
+    CHECK(metadataBytes > 0 && metadataBytes == upstream.liveBytes);
+    const auto large = open(manager, &owner, Mode::bidirectional);
+    CHECK(manager.reserve(&owner, large, 512) == Status::ok);
+    const auto high = manager.stats();
+    CHECK(high.requestedBytes == upstream.liveBytes && high.peakRequestedBytes >= high.requestedBytes);
+    CHECK(manager.destroy(&owner, large) == Status::ok);
+    const auto afterDestroy = manager.stats();
+    CHECK(afterDestroy.requestedBytes == upstream.liveBytes && afterDestroy.requestedBytes < high.requestedBytes);
+    CHECK(manager.attach(&laterOwner) == Status::ok);
+    CHECK(manager.stats().requestedBytes == afterDestroy.requestedBytes + metadataBytes);
+    CHECK(manager.stats().requestedBytes == upstream.liveBytes && upstream.liveBytes < high.requestedBytes);
+    CHECK(manager.stats().peakRequestedBytes == high.peakRequestedBytes);
+    manager.close();
+    CHECK(manager.stats().requestedBytes == 0 && upstream.liveBytes == 0);
+    CHECK(manager.stats().peakRequestedBytes == high.peakRequestedBytes);
+}
+
+void limitsAndOwnerBudget()
+{
+    using Limit = std::size_t Limits::*;
+    const std::array<Limit, 6> positive{&Limits::slots, &Limits::registriesPerOwner,
+        &Limits::pairsPerRegistry, &Limits::pairsTotal, &Limits::batchRows, &Limits::requestedBytes};
+    const std::array<Limit, 4> pawnSized{&Limits::slots, &Limits::pairsPerRegistry,
+        &Limits::pairsTotal, &Limits::batchRows};
+    const auto cellMax = static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max());
+    int owner, other;
+
+    for (const auto field : positive) {
+        Limits limits;
+        limits.*field = 0;
+        Manager invalid{limits};
+        CHECK(!limits.valid() && invalid.attach(&owner) == Status::invalid_argument);
+        CHECK(invalid.stats().owners == 0 && invalid.stats().requestedBytes == 0);
+    }
+    for (const auto field : pawnSized) {
+        Limits limits;
+        limits.*field = cellMax;
+        CHECK(limits.valid());
+        limits.*field = cellMax + 1;
+        CHECK(!limits.valid());
+    }
+    Limits limits;
+    limits.registriesPerOwner = limits.slots + 1;
+    CHECK(!limits.valid());
+
+    FaultResource upstream;
+    Manager sample{{}, &upstream};
+    CHECK(sample.attach(nullptr) == Status::invalid_argument);
+    CHECK(sample.attach(&owner) == Status::ok);
+    limits = {};
+    limits.requestedBytes = sample.stats().requestedBytes;
+    CHECK(limits.requestedBytes > 0);
+    sample.close();
+    CHECK(upstream.liveBytes == 0);
+
+    Manager constrained{limits, &upstream};
+    CHECK(constrained.attach(&owner) == Status::ok);
+    const auto attempts = upstream.attempts;
+    CHECK(constrained.attach(&other) == Status::capacity);
+    CHECK(upstream.attempts == attempts);
+    CHECK(constrained.stats().owners == 1 && constrained.attached(&owner) && !constrained.attached(&other));
+    CHECK(constrained.stats().requestedBytes == limits.requestedBytes && upstream.liveBytes == limits.requestedBytes);
+    CHECK(constrained.stats().budgetRejections == 1 && constrained.stats().allocationFailures == 0);
+    constrained.detach(&owner);
+    CHECK(constrained.stats().requestedBytes == 0 && upstream.liveBytes == 0);
+    CHECK(constrained.attach(&other) == Status::ok);
+    constrained.close();
+    CHECK(constrained.attach(&owner) == Status::internal && !constrained.attached(&other));
+    CHECK(constrained.stats().requestedBytes == 0 && constrained.stats().owners == 0);
+    CHECK(constrained.stats().peakRequestedBytes == limits.requestedBytes);
+}
+
+void slotGrowthRollback()
+{
+    FaultResource upstream;
+    Manager manager{{}, &upstream};
+    int owners[2];
+    CHECK(manager.attach(&owners[0]) == Status::ok);
+    CHECK(manager.attach(&owners[1]) == Status::ok);
+    std::array<Handle, 17> handles{};
+    for (std::size_t i = 0; i < handles.size(); ++i) {
+        const auto owner = &owners[i % 2];
+        if (i == 8 || i == 16) {
+            const auto before = manager.stats();
+            upstream.failAfter(1);
+            Handle sentinel{999, 777};
+            CHECK(manager.createGroup(owner, sentinel) == Status::allocation);
+            CHECK(sentinel.slot == 999 && sentinel.generation == 777);
+            CHECK(manager.stats().materializedSlots == before.materializedSlots);
+            CHECK(manager.stats().liveSlots == before.liveSlots);
+            CHECK(manager.stats().requestedBytes == before.requestedBytes && upstream.liveBytes == before.requestedBytes);
+            CHECK(manager.stats().allocationFailures == before.allocationFailures + 1);
+            upstream.allow();
+        }
+        handles[i] = open(manager, owner);
+        CHECK(manager.set(owner, handles[i], -1, static_cast<std::int32_t>(i), WriteMode::insert_only) == Status::ok);
+    }
+    CHECK(manager.stats().materializedSlots == handles.size() && manager.stats().pairs == handles.size());
+    manager.detach(&owners[0]);
+    for (std::size_t i = 0; i < handles.size(); ++i) {
+        const Index* index = nullptr;
+        const auto status = manager.resolve(&owners[i % 2], handles[i], index);
+        if (i % 2 == 0) {
+            CHECK(status == Status::invalid_handle && index == nullptr);
+        } else {
+            std::int32_t value = -1;
+            CHECK(status == Status::ok && index && index->get(-1, value) == Status::ok);
+            CHECK(value == static_cast<std::int32_t>(i));
+        }
+    }
+    CHECK(manager.stats().pairs == handles.size() / 2 && manager.stats().owners == 1);
+    manager.close();
+    CHECK(manager.stats().requestedBytes == 0 && upstream.liveBytes == 0);
+}
+
 void groupedLifecycleAndBudgets()
 {
     Limits limits;
@@ -360,13 +473,18 @@ void groupedLifecycleAndBudgets()
 
 }
 
-int main()
+int main(int argc, char** argv)
 {
-    ownershipAndHandleOverwrite();
-    generationRetirement();
-    ownershipAllocationFailuresAndChurn();
-    quotasAndSwap();
-    transientBudget();
-    groupedLifecycleAndBudgets();
-    std::cout << "Registry lifecycle, allocation and quota tests passed\n";
+    const omp_index::test::Scenario scenarios[] = {
+        {"ownership", ownershipAndHandleOverwrite},
+        {"generation-retirement", generationRetirement},
+        {"allocation-and-churn", ownershipAllocationFailuresAndChurn},
+        {"quotas-and-swap", quotasAndSwap},
+        {"transient-budget", transientBudget},
+        {"peak-accounting", peakAccounting},
+        {"limits-and-owner-budget", limitsAndOwnerBudget},
+        {"slot-growth-rollback", slotGrowthRollback},
+        {"groups-and-budgets", groupedLifecycleAndBudgets},
+    };
+    return omp_index::test::run(argc, argv, scenarios);
 }

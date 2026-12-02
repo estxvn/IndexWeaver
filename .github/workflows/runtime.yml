@@ -61,7 +61,10 @@ jobs:
               -DCMAKE_BUILD_TYPE=Release "-DOMP_INDEX_SOURCE_COMMIT=$revision"
           fi
       - run: cmake --build build --config Release --parallel 2
-      - run: ctest --test-dir build -C Release --output-on-failure --output-junit tests.xml
+      - name: Verify x86 scenarios
+        run: ctest --test-dir build -C Release -LE '^heavy$' --no-tests=error --output-on-failure --output-junit tests.xml
+      - name: Verify x86 capacity workloads
+        run: ctest --test-dir build -C Release -L '^heavy$' --no-tests=error --output-on-failure --output-junit heavy.xml
       - name: Build pinned Pawn compiler for 32-bit cells
         run: |
           source_path=$(cat build/pawn-source.txt)
@@ -101,4 +104,5 @@ jobs:
             build/runtime-*.log
             build/runtime-*.jsonl
             build/tests.xml
+            build/heavy.xml
             build/Testing/Temporary/LastTest.log

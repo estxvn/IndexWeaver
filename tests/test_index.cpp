@@ -1,16 +1,17 @@
 #include "core/index.hpp"
+#include "support/fault_memory.hpp"
+#include "support/test.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cstdlib>
-#include <iostream>
 #include <limits>
 #include <map>
 #include <memory_resource>
-#include <new>
 #include <random>
 #include <span>
+
+#define CHECK(...) ::omp_index::test::check((__VA_ARGS__), #__VA_ARGS__)
 
 namespace {
 
@@ -18,53 +19,12 @@ using omp_index::Index;
 using omp_index::Mode;
 using omp_index::Status;
 using omp_index::WriteMode;
+using omp_index::test::FaultMemory;
 using Cell = std::int32_t;
 constexpr auto upsert = WriteMode::upsert;
 constexpr auto insertOnly = WriteMode::insert_only;
 constexpr auto updateOnly = WriteMode::update_only;
 constexpr auto maxCount = std::size_t{1000};
-
-void check(bool pass, const char* expression, int line) {
-    if (!pass) {
-        std::cerr << "Line " << line << " failed: " << expression << '\n';
-        std::exit(EXIT_FAILURE);
-    }
-}
-
-#define CHECK(expression) check((expression), #expression, __LINE__)
-
-class FaultMemory final : public std::pmr::memory_resource {
-public:
-    std::size_t remaining = std::numeric_limits<std::size_t>::max();
-    std::size_t outstanding = 0;
-    std::size_t attempts = 0;
-    bool capacityFailure = false;
-
-private:
-    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
-        ++attempts;
-        if (remaining == 0) {
-            if (capacityFailure) {
-                throw omp_index::CapacityError{};
-            }
-            throw std::bad_alloc{};
-        }
-        --remaining;
-        auto* ptr = std::pmr::new_delete_resource()->allocate(bytes, alignment);
-        outstanding += bytes;
-        return ptr;
-    }
-
-    void do_deallocate(void* ptr, std::size_t bytes, std::size_t alignment) noexcept override {
-        CHECK(bytes <= outstanding);
-        outstanding -= bytes;
-        std::pmr::new_delete_resource()->deallocate(ptr, bytes, alignment);
-    }
-
-    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
-        return this == &other;
-    }
-};
 
 void expect(const Index& index, Cell id, Cell value) {
     Cell output = -99;
@@ -225,6 +185,8 @@ void transactions() {
     CHECK(failed == 44);
     CHECK(index.removeMany(missing, failed) == Status::not_found);
     CHECK(failed == 1);
+    CHECK(index.count() == 3);
+    expect(index, 100, 2);
     CHECK(index.removeMany(repeatedIds, failed) == Status::duplicate_id);
     CHECK(failed == 1);
     expect(index, 100, 2);
@@ -501,15 +463,98 @@ void collisionChurn() {
     CHECK(index.count() == clustered.size());
 }
 
+void scalarCapacity() {
+    using Table = omp_index::detail::FlatTable<Cell>;
+    CHECK(Table::slotsFor(0) == 0);
+    CHECK(Table::slotsFor(1) == 8);
+    CHECK(Table::slotsFor(6) == 8);
+    CHECK(Table::slotsFor(7) == 16);
+    CHECK(Table::slotsFor(12) == 16);
+    CHECK(Table::slotsFor(13) == 32);
+
+    FaultMemory memory;
+    Index index(Mode::direct, &memory);
+    CHECK(index.reserve(6) == Status::ok);
+    CHECK(index.stats().forwardSlots == 8);
+    for (Cell id = 0; id < 6; ++id) {
+        CHECK(index.set(id, id, insertOnly, maxCount) == Status::ok);
+    }
+
+    const auto attempts = memory.attempts;
+    memory.remaining = 0;
+    CHECK(index.set(5, 70, updateOnly, maxCount) == Status::ok);
+    CHECK(memory.attempts == attempts);
+    CHECK(index.set(6, 6, insertOnly, maxCount) == Status::allocation);
+    CHECK(index.count() == 6);
+    CHECK(index.stats().forwardSlots == 8);
+    expect(index, 5, 70);
+    expectMissing(index, 6);
+
+    memory.remaining = 1;
+    CHECK(index.set(6, 6, insertOnly, maxCount) == Status::ok);
+    CHECK(index.stats().forwardSlots == 16);
+    CHECK(index.remove(6) == Status::ok);
+    memory.remaining = 1;
+    CHECK(index.shrink() == Status::ok);
+    CHECK(index.stats().forwardSlots == 8);
+    CHECK(index.count() == 6);
+    for (Cell id = 0; id < 5; ++id) {
+        expect(index, id, id);
+    }
+    expect(index, 5, 70);
+    expectMissing(index, 6);
+    CHECK(index.stats().requestedBytes == memory.outstanding);
 }
 
-int main() {
-    directOperations();
-    inverseAndSwap();
-    transactions();
-    allocationFailures();
-    compareWithModel(false);
-    compareWithModel(true);
-    collisionChurn();
-    std::cout << "Index operations, transactions, failpoints, reference model and collisions passed.\n";
+void conditionalBoundaries() {
+    for (const auto mode : {Mode::direct, Mode::bidirectional}) {
+        FaultMemory memory;
+        Index index(mode, &memory);
+        CHECK(index.set(1, 9, insertOnly, maxCount) == Status::ok);
+        memory.remaining = 0;
+        const auto attempts = memory.attempts;
+
+        CHECK(index.removeIf(2, -1) == Status::invalid_argument);
+        CHECK(index.removeIf(2, 9) == Status::not_found);
+        CHECK(index.removeIf(1, 8) == Status::conflict);
+        CHECK(index.compareExchange(2, -1, 10) == Status::invalid_argument);
+        CHECK(index.compareExchange(2, 9, -1) == Status::invalid_argument);
+        CHECK(index.compareExchange(2, 9, 10) == Status::not_found);
+        CHECK(index.compareExchange(1, 8, 10) == Status::conflict);
+
+        Cell value = -3;
+        CHECK(index.getId(-1, value) == Status::invalid_argument);
+        CHECK(value == -3);
+        CHECK(index.removeIndex(-1) == Status::invalid_argument);
+
+        Cell failed = 77;
+        CHECK(index.removeMany({}, failed) == Status::ok);
+        CHECK(failed == -1);
+        failed = 77;
+        CHECK(index.setMany({}, {}, static_cast<WriteMode>(99), failed, maxCount) ==
+              Status::invalid_argument);
+        CHECK(failed == 77);
+        CHECK(index.count() == 1);
+        expect(index, 1, 9);
+        expectMissing(index, 2);
+        CHECK(memory.attempts == attempts);
+    }
+}
+
+}
+
+int main(int argc, char** argv) {
+    using omp_index::test::Scenario;
+    constexpr Scenario scenarios[] = {
+        {"direct", directOperations},
+        {"inverse-swap", inverseAndSwap},
+        {"transactions", transactions},
+        {"allocation-failures", allocationFailures},
+        {"reference-direct", [] { compareWithModel(false); }},
+        {"reference-bidirectional", [] { compareWithModel(true); }},
+        {"collision-wraparound", collisionChurn},
+        {"scalar-capacity", scalarCapacity},
+        {"conditional-boundaries", conditionalBoundaries},
+    };
+    return omp_index::test::run(argc, argv, scenarios);
 }

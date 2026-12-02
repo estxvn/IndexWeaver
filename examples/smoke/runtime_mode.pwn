@@ -14,10 +14,63 @@ new g_SurvivorGroups[IDX_HANDLE_CELLS];
 
 main() {}
 
+stock RunErrorStringCases()
+{
+    static const expected[][] =
+    {
+        "OK", "Invalid argument", "Invalid handle", "Wrong owner", "Not found", "Duplicate ID",
+        "Occupied index", "Incompatible mode", "Conflict", "Allocation failure", "Capacity limit",
+        "Internal error"
+    };
+    new output[32];
+    for (new code = 0; code < sizeof expected; ++code)
+    {
+        new length = 0;
+        while (expected[code][length] != 0)
+        {
+            ++length;
+        }
+        for (new i = 0; i < sizeof output; ++i)
+        {
+            output[i] = 100 + i;
+        }
+        new IDX_STATUS:status = IDX_STATUS:(-code);
+        REQUIRE(idx_error_string(status, output, length) == IDX_ERROR_CAPACITY);
+        for (new i = 0; i < sizeof output; ++i)
+        {
+            REQUIRE(output[i] == 100 + i);
+        }
+        REQUIRE(idx_error_string(status, output, length + 1) == IDX_OK);
+        for (new i = 0; i <= length; ++i)
+        {
+            REQUIRE(output[i] == expected[code][i]);
+        }
+        for (new i = length + 1; i < sizeof output; ++i)
+        {
+            REQUIRE(output[i] == 100 + i);
+        }
+    }
+
+    for (new i = 0; i < sizeof output; ++i)
+    {
+        output[i] = 100 + i;
+    }
+    REQUIRE(idx_error_string(IDX_STATUS:1, output) == IDX_ERROR_INVALID_ARGUMENT);
+    REQUIRE(idx_error_string(IDX_STATUS:-12, output) == IDX_ERROR_INVALID_ARGUMENT);
+    REQUIRE(idx_error_string(IDX_OK, output, -1) == IDX_ERROR_INVALID_ARGUMENT);
+    REQUIRE(idx_error_string(IDX_OK, output, 0) == IDX_ERROR_CAPACITY);
+    for (new i = 0; i < sizeof output; ++i)
+    {
+        REQUIRE(output[i] == 100 + i);
+    }
+    return 1;
+}
+
 stock RunIndexCases()
 {
-    new version[IDX_VERSION_CELLS];
+    new version[IDX_VERSION_CELLS] = {91, 92, 93};
     REQUIRE(idx_get_version(version) == IDX_OK && version[IDX_VERSION_FIELD_MAJOR] == 2);
+    REQUIRE(version[IDX_VERSION_FIELD_MINOR] == 0 && version[IDX_VERSION_FIELD_PATCH] == 0);
     REQUIRE(idx_create(IDX_BIJECTIVE, g_Mode) == IDX_OK);
     REQUIRE(idx_create(IDX_DIRECT, g_Mode) == IDX_ERROR_CONFLICT);
     REQUIRE(idx_validate(g_Mode) == IDX_OK);
@@ -34,6 +87,9 @@ stock RunIndexCases()
     REQUIRE(idx_get_id(g_Mode, 1, result) == IDX_OK && result == -37);
     new bool:present;
     REQUIRE(idx_has(g_Mode, -37, present) == IDX_OK && present);
+    REQUIRE(idx_has(g_Mode, 0, present) == IDX_OK && !present);
+    REQUIRE(idx_has_index(g_Mode, 1, present) == IDX_OK && present);
+    REQUIRE(idx_has_index(g_Mode, -1, present) == IDX_ERROR_INVALID_ARGUMENT && present);
     REQUIRE(idx_has_index(g_Mode, 3, present) == IDX_OK && !present);
     REQUIRE(idx_remove_if(g_Mode, -37, 2) == IDX_ERROR_CONFLICT);
     REQUIRE(idx_compare_exchange(g_Mode, -37, 1, 2) == IDX_ERROR_OCCUPIED_INDEX);
@@ -82,12 +138,16 @@ stock RunIndexCases()
     REQUIRE(idx_swap(g_Mode, direct) == IDX_ERROR_MODE);
     REQUIRE(idx_get_id(direct, 3, result) == IDX_ERROR_MODE);
     REQUIRE(idx_set(direct, -9, 12) == IDX_OK && idx_set(direct, -8, 12) == IDX_OK);
+    present = true;
+    REQUIRE(idx_has_index(direct, 12, present) == IDX_ERROR_MODE && present);
     REQUIRE(idx_clear(direct) == IDX_OK && idx_shrink(direct) == IDX_OK);
     REQUIRE(idx_count(direct, result) == IDX_OK && result == 0);
     REQUIRE(idx_insert(staging, 55, 7) == IDX_OK);
+    REQUIRE(idx_update(staging, 55, 6) == IDX_OK);
+    REQUIRE(idx_get_id(staging, 7, result) == IDX_ERROR_NOT_FOUND);
     REQUIRE(idx_swap(g_Mode, staging) == IDX_OK);
-    REQUIRE(idx_get(g_Mode, 55, result) == IDX_OK && result == 7);
-    REQUIRE(idx_remove_index(g_Mode, 7) == IDX_OK);
+    REQUIRE(idx_get(g_Mode, 55, result) == IDX_OK && result == 6);
+    REQUIRE(idx_remove_index(g_Mode, 6) == IDX_OK);
     REQUIRE(idx_set(g_Mode, 51, 8) == IDX_OK && idx_remove(g_Mode, 51) == IDX_OK);
     REQUIRE(idx_set(g_Mode, 55, 9) == IDX_OK);
     REQUIRE(idx_destroy(direct) == IDX_OK);
@@ -95,6 +155,7 @@ stock RunIndexCases()
 
     new cell0 = staging[0], cell1 = staging[1], cell2 = staging[2];
     REQUIRE(idx_destroy(staging) == IDX_ERROR_INVALID_HANDLE);
+    REQUIRE(idx_has(staging, 55, present) == IDX_ERROR_INVALID_HANDLE && present);
     REQUIRE(staging[0] == cell0 && staging[1] == cell1 && staging[2] == cell2);
     REQUIRE(idx_create(IDX_BIJECTIVE, staging) == IDX_OK);
     REQUIRE(idx_destroy(staging) == IDX_OK);
@@ -110,6 +171,7 @@ stock RunGroupCases()
 {
     new min_cell = -2147483647 - 1, max_cell = 2147483647;
     REQUIRE(idx_group_create(g_Groups) == IDX_OK);
+    REQUIRE(idx_validate(g_Groups) == IDX_OK);
     REQUIRE(idx_group_create(g_Groups) == IDX_ERROR_CONFLICT);
     REQUIRE(idx_reserve(g_Groups, 0) == IDX_ERROR_MODE);
     REQUIRE(idx_group_set(g_Groups, min_cell, -401, IDX_UPDATE_ONLY) == IDX_ERROR_NOT_FOUND);
@@ -180,7 +242,7 @@ stock RunGroupCases()
 forward OnGameModeInit();
 public OnGameModeInit()
 {
-    REQUIRE(RunIndexCases() && RunGroupCases());
+    REQUIRE(RunIndexCases() && RunGroupCases() && RunErrorStringCases());
     print("idx-runtime: gamemode passed");
     REQUIRE(SetTimer("IndexFixtureStep", 120, false));
     return 1;
@@ -204,7 +266,9 @@ public IndexReceiveSurvivor(slot, low, high)
     g_Survivor[0] = slot;
     g_Survivor[1] = low;
     g_Survivor[2] = high;
-    return idx_validate(g_Survivor) == IDX_ERROR_WRONG_OWNER;
+    new bool:present = true;
+    return idx_validate(g_Survivor) == IDX_ERROR_WRONG_OWNER
+        && idx_has_index(g_Survivor, 2, present) == IDX_ERROR_WRONG_OWNER && present;
 }
 
 forward IndexReceiveSurvivorGroup(slot, low, high);

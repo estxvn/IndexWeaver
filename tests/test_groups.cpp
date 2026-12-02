@@ -1,20 +1,23 @@
 #include "core/groups.hpp"
+#include "support/fault_memory.hpp"
+#include "support/test.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cstdlib>
-#include <iostream>
 #include <limits>
 #include <map>
 #include <memory_resource>
 #include <random>
 #include <vector>
 
+#define CHECK(...) ::omp_index::test::check((__VA_ARGS__), #__VA_ARGS__)
+
 namespace {
 
 using omp_index::GroupIndex;
 using omp_index::Status;
 using omp_index::WriteMode;
+using omp_index::test::FaultMemory;
 
 using Cell = std::int32_t;
 using Model = std::map<Cell, Cell>;
@@ -24,48 +27,6 @@ constexpr auto high = std::numeric_limits<Cell>::max();
 constexpr auto upsert = WriteMode::upsert;
 constexpr auto insertOnly = WriteMode::insert_only;
 constexpr auto updateOnly = WriteMode::update_only;
-
-void check(bool pass, const char* expression, int line) {
-    if (!pass) {
-        std::cerr << "Line " << line << " failed: " << expression << '\n';
-        std::exit(EXIT_FAILURE);
-    }
-}
-
-#define CHECK(expression) check((expression), #expression, __LINE__)
-
-class FaultMemory final : public std::pmr::memory_resource {
-public:
-    std::size_t remaining = unlimited;
-    std::size_t outstanding = 0;
-    std::size_t attempts = 0;
-    bool capacityFailure = false;
-
-private:
-    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
-        ++attempts;
-        if (remaining == 0) {
-            if (capacityFailure) {
-                throw omp_index::CapacityError{};
-            }
-            throw std::bad_alloc{};
-        }
-        --remaining;
-        auto* result = std::pmr::new_delete_resource()->allocate(bytes, alignment);
-        outstanding += bytes;
-        return result;
-    }
-
-    void do_deallocate(void* pointer, std::size_t bytes, std::size_t alignment) noexcept override {
-        CHECK(bytes <= outstanding);
-        outstanding -= bytes;
-        std::pmr::new_delete_resource()->deallocate(pointer, bytes, alignment);
-    }
-
-    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
-        return this == &other;
-    }
-};
 
 std::vector<Cell> page(const GroupIndex& index, Cell key) {
     std::size_t written = unlimited;
@@ -138,22 +99,69 @@ void operationsAndPagination() {
     CHECK(index.set(1, low, updateOnly, 4) == Status::not_found);
     CHECK(index.set(high, high, static_cast<WriteMode>(-7), 4) == Status::invalid_argument);
     CHECK(index.stats().groupCount == 2);
+    const auto members = page(index, high);
+    CHECK(members.size() == 3);
     CHECK(index.read(high, 1, std::span(out).first(1), written, total) == Status::ok);
-    CHECK(written == 1 && total == 3 && out[0] == high && out[1] == 77);
+    CHECK(written == 1 && total == 3 && out[0] == members[1] && out[1] == 77);
     CHECK(index.read(high, 2, {}, written, total) == Status::ok);
     CHECK(written == 0 && total == 3);
     CHECK(index.read(high, unlimited, out, written, total) == Status::ok);
-    CHECK(written == 0 && total == 3 && out[0] == high && out[1] == 77);
+    CHECK(written == 0 && total == 3 && out[0] == members[1] && out[1] == 77);
 
     // The last member has moved into the removed position. Moving that
     // member again exercises the lookup-table repair.
-    CHECK(index.remove(high) == Status::ok);
+    CHECK(index.remove(members[1]) == Status::ok);
     CHECK(index.read(high, 1, out, written, total) == Status::ok);
-    CHECK(written == 1 && total == 2 && out[0] == 0 && out[1] == 77);
-    CHECK(index.set(0, low, updateOnly, 0) == Status::ok);
+    CHECK(written == 1 && total == 2 && out[1] == 77);
+    CHECK(out[0] == members[0] || out[0] == members[2]);
+    CHECK(index.set(members[2], low, updateOnly, 0) == Status::ok);
     CHECK(index.remove(-11) == Status::ok);
-    matchGroups(index, {{0, low}, {low, high}});
-    expectMissing(index, high);
+    matchGroups(index, {{members[2], low}, {members[0], high}});
+    expectMissing(index, members[1]);
+}
+
+void paginationBoundaries() {
+    FaultMemory memory;
+    GroupIndex index(&memory);
+    constexpr Cell key = 41;
+    constexpr Cell sentinel = 77;
+    constexpr std::array<Cell, 7> members{low, -30, -1, 0, 2, 40, high};
+    for (const auto member : members) {
+        CHECK(index.set(member, key, insertOnly, unlimited) == Status::ok);
+    }
+    memory.remaining = 0;
+    const auto attempts = memory.attempts;
+    const auto snapshot = page(index, key);
+    CHECK(snapshot.size() == members.size());
+
+    std::array<Cell, 3> out;
+    std::vector<Cell> seen;
+    std::size_t written = unlimited;
+    std::size_t total = unlimited;
+    for (std::size_t offset = 0; offset < members.size(); offset += out.size()) {
+        out.fill(sentinel);
+        CHECK(index.read(key, offset, out, written, total) == Status::ok);
+        CHECK(written == std::min(out.size(), members.size() - offset));
+        CHECK(total == members.size());
+        const auto prefix = std::span(out).first(written);
+        CHECK(std::ranges::equal(prefix, std::span(snapshot).subspan(offset, written)));
+        for (const auto unused : std::span(out).subspan(written)) {
+            CHECK(unused == sentinel);
+        }
+        seen.insert(seen.end(), prefix.begin(), prefix.end());
+    }
+    std::ranges::sort(seen);
+    CHECK(std::ranges::equal(seen, members));
+
+    for (const auto offset : {members.size(), members.size() + 1, unlimited}) {
+        out.fill(sentinel);
+        CHECK(index.read(key, offset, out, written, total) == Status::ok);
+        CHECK(written == 0 && total == members.size());
+        CHECK(std::ranges::all_of(out, [](Cell cell) { return cell == sentinel; }));
+    }
+    CHECK(index.read(key, members.size() - 1, {}, written, total) == Status::ok);
+    CHECK(written == 0 && total == members.size());
+    CHECK(memory.attempts == attempts);
 }
 
 void clearShrinkAndSwap() {
@@ -170,12 +178,21 @@ void clearShrinkAndSwap() {
             CHECK(first.set(member, member, upsert, unlimited) == Status::ok);
         }
         CHECK(first.stats().groupCount == 4065);
+        const auto members = page(first, low);
+        CHECK(members.size() == 4000);
         std::array<Cell, 32> out;
         out.fill(-99);
         std::size_t written = unlimited;
         std::size_t total = unlimited;
         CHECK(first.read(low, 3970, out, written, total) == Status::ok);
-        CHECK(written == 30 && total == 4000 && out[0] == 3970 && out[29] == 3999 && out[30] == -99);
+        CHECK(written == 30 && total == 4000);
+        CHECK(std::ranges::equal(std::span(out).first(written), std::span(members).subspan(3970)));
+        CHECK(out[30] == -99 && out[31] == -99);
+        auto sortedMembers = members;
+        std::ranges::sort(sortedMembers);
+        for (std::size_t position = 0; position < sortedMembers.size(); ++position) {
+            CHECK(sortedMembers[position] == static_cast<Cell>(position));
+        }
         CHECK(other.set(-5, 123, upsert, unlimited) == Status::ok);
         const auto before = first.stats().requestedBytes;
         CHECK(first.swap(foreign) == Status::invalid_argument);
@@ -391,12 +408,16 @@ void randomReferenceModel() {
 
 }
 
-int main() {
-    operationsAndPagination();
-    clearShrinkAndSwap();
-    allocationFailures();
-    groupSlotReuseAndHeapGrowth();
-    shrinkFailuresAndOrder();
-    randomReferenceModel();
-    std::cout << "Group membership, transactional moves, pagination, shrink and fault tests passed.\n";
+int main(int argc, char** argv) {
+    using omp_index::test::Scenario;
+    constexpr Scenario scenarios[] = {
+        {"operations-pagination", operationsAndPagination},
+        {"clear-shrink-swap", clearShrinkAndSwap},
+        {"allocation-failures", allocationFailures},
+        {"slot-reuse-heap-growth", groupSlotReuseAndHeapGrowth},
+        {"shrink-rollback", shrinkFailuresAndOrder},
+        {"reference-model", randomReferenceModel},
+        {"pagination-boundaries", paginationBoundaries},
+    };
+    return omp_index::test::run(argc, argv, scenarios);
 }

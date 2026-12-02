@@ -72,6 +72,37 @@ class ContinuityTests(unittest.TestCase):
             verify_workload(workload(86400, 60, last_gap=20000), 86400, result,
                             qualification=True)
 
+    def test_malformed_and_duplicate_telemetry_fail(self):
+        output = workload(6, 60)
+        lines = output.splitlines()
+        for name, changed, error in (
+            ("malformed", output.replace("hot=24576", "hot=bad", 1), "Missing or malformed"),
+            ("duplicate profile", "\n".join([lines[0], output]), "Unexpected qualification workload profile"),
+            ("duplicate completion", "\n".join([output, lines[-1]]), "Workload completion"),
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, error):
+                verify_workload(changed, 6, process_samples(30), qualification=False)
+
+    def test_progress_and_integrity_are_checked_separately(self):
+        output = workload(120, 60)
+        checkpoint = sample_line(60000, 599, 2, 101)
+        for name, changed, error in (
+            ("no progress", sample_line(60000, 0, 2, 101), "No workload progress"),
+            ("skipped check", sample_line(60000, 599, 3, 101), "Wrong workload integrity"),
+            ("wrong moves", checkpoint.replace("moves=4792", "moves=4791"), "disagrees with the model"),
+        ):
+            with self.subTest(name=name):
+                self.assertIn(checkpoint, output)
+                self.assertNotEqual(changed, checkpoint)
+                with self.assertRaisesRegex(ValueError, error):
+                    verify_workload(output.replace(checkpoint, changed), 120, process_samples(130),
+                                    qualification=False)
+
+    def test_host_monotonic_duration_must_also_reach_target(self):
+        result = process_samples(5)
+        with self.assertRaisesRegex(ValueError, "Workload completion"):
+            verify_workload(workload(6, 60), 6, result, qualification=False)
+
     def test_rss_gap_fails(self):
         result = process_samples(600)
         del result["rss_samples"][8:13]
@@ -85,6 +116,17 @@ class ContinuityTests(unittest.TestCase):
             sample["epoch_ns"] += 90 * 1_000_000_000
         with self.assertRaisesRegex(ValueError, "epoch RSS observation gap"):
             rss_summary(result["rss_samples"], result["process"])
+
+    def test_rss_requires_positive_samples_in_clock_order(self):
+        result = process_samples(60)
+        samples = result["rss_samples"]
+        samples[0]["bytes"] = None
+        samples[1]["bytes"] = 0
+        self.assertEqual(rss_summary(samples, result["process"])["missing_samples"], 2)
+        with self.assertRaisesRegex(ValueError, "Missing resident memory samples"):
+            rss_summary(samples[:3], result["process"])
+        with self.assertRaisesRegex(ValueError, "clock discontinuity"):
+            rss_summary(list(reversed(samples)), result["process"])
 
 
 class ProvenanceTests(unittest.TestCase):
@@ -127,6 +169,14 @@ class ProvenanceTests(unittest.TestCase):
                 verifier.assert_called_once_with(package, "linux-x86")
                 with self.assertRaisesRegex(ValueError, "requested clean Git commit"):
                     exact_package(package, stage, "linux-x86", "9" * 40)
+                (stage / "manifest.json").write_bytes(raw + b"\n")
+                with self.assertRaisesRegex(ValueError, "Staged manifest differs"):
+                    exact_package(package, stage, "linux-x86", expected)
+                (stage / "manifest.json").write_bytes(raw)
+                (stage / "unexpected").write_bytes(b"")
+                with self.assertRaisesRegex(ValueError, "staged payload differs"):
+                    exact_package(package, stage, "linux-x86", expected)
+                (stage / "unexpected").unlink()
                 (stage / "data").write_bytes(b"changed")
                 with self.assertRaisesRegex(ValueError, "staged payload differs"):
                     exact_package(package, stage, "linux-x86", expected)
