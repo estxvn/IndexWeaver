@@ -1,8 +1,18 @@
 # omp-index 2.0.0 implementation and validation
 
-The development candidate implements the approved 24 natives and six Pawn stocks. Direct, bidirectional and group records share the same free list, 64-bit generations, owner lifecycle and component resource budget. See the [complete API and compatibility matrix](omp-index-v2-api.md), [group architecture](omp-index-v2-groups.md), [storage evaluation](omp-index-v2-storage.md) and [historical audit](omp-index-v2-audit.md).
+omp-index 2.0.0 implements 24 natives and six Pawn stocks. Direct, bidirectional and group records share the same free list, 64-bit generations, owner lifecycle and component resource budget. See the [complete API and compatibility matrix](omp-index-v2-api.md), [group architecture](omp-index-v2-groups.md), [storage evaluation](omp-index-v2-storage.md) and [historical audit](omp-index-v2-audit.md).
 
-## Recorded x86 candidate
+## Final production validation
+
+The exact `2.0.0` candidate at `991a25e04301bccdfe38fa2c3f91ae7810f483a6` passed the applicable production gates for the frozen Windows x86 and Linux x86 Release packages. The 24-hour lanes ran on native x86 open.mp `v1.6.7.3218` and passed independent replay. The [final AWS qualification record](omp-index-v2-qualification.md#final-aws-production-qualification) identifies the Git tree, package and component hashes, measured durations, operation counts and evidence archive.
+
+The final matrix ties the unit, build, sanitizer, fuzz, allocation-failure, coverage, mutation, stress and CI records to the exact candidate. Earlier adversarial and controlled storage results apply where provenance establishes the matching production source, and retain their original execution boundaries. A focused exact-source Clang Static Analyzer run covered all five production translation units on Linux i386 Release. It reported an ownership-list alias diagnostic resolved against the registry invariants. The raw trace and disposition are preserved with the archived matrix. Deterministic ZIP generation was verified from identical staged contents. The qualified distribution scope is the two exact x86 packages.
+
+The achieved result establishes technical eligibility for a separately authorized stable publication.
+
+## Historical staged x86 validation
+
+The following binary identities, status labels and results record the earlier stage before the final audit and freeze.
 
 | Platform | Tested component SHA-256 | Verified development archive SHA-256 |
 | --- | --- | --- |

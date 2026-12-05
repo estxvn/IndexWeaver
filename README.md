@@ -1,21 +1,23 @@
 # omp-index
 
-omp-index manages in-memory associations for open.mp. Direct registries map sparse signed IDs to nonnegative indices. Bidirectional registries also support inverse lookup and enforce one-to-one ownership of each index. Group registries index members by a signed equality key, with atomic moves and bounded pages. Conditional writes and atomic pair batches protect the component's index state during updates and reloads.
+omp-index 2.0.0 manages in-memory associations for open.mp and replaces IndexWeaver 1.x with an incompatible Pawn API. Direct registries map sparse signed IDs to nonnegative indices. Bidirectional registries also support inverse lookup and enforce one-to-one ownership of each index. Group registries provide one-to-many relations and secondary equality indexes, with atomic member moves and bounded pages. Conditional writes and atomic pair batches protect the component's index state during updates and reloads.
 
-Version 2.0.0 is under development. See the [validation record](docs/omp-index-v2-validation.md) and the [storage selection and qualification protocol](docs/omp-index-v2-engine-qualification.md).
+The production qualification covers the exact Windows x86 and Linux x86 Release ZIPs on official open.mp `v1.6.7.3218`. Both packages use the `scalar75` storage engine and passed a continuous 24-hour workload and independent replay. [Final production validation](docs/omp-index-v2-validation.md#final-production-validation)
 
 ## Installation
 
-Use a Windows x86 or Linux x86 build alongside the matching open.mp server. Place `Index.dll` on Windows or `Index.so` on Linux in `components/`, and add `omp_index.inc` to the Pawn include path. The server reports the component as `Index`. When upgrading, remove any previous omp-index or IndexWeaver binary from `components/`. These builds share the same open.mp UID, and the loader accepts one component per UID.
+1. Select `omp-index-2.0.0-windows-x86.zip` or `omp-index-2.0.0-linux-x86.zip` for the matching open.mp `v1.6.7.3218` x86 server. Check the archive SHA-256 against the published checksum before extracting it. [GitHub releases](https://github.com/estxvn/IndexWeaver/releases) · [Frozen package hashes](docs/omp-index-v2-qualification.md#final-aws-production-qualification)
+2. Stop the server and remove any previous omp-index or IndexWeaver binary from `components/`. These builds share the same open.mp UID, and the loader accepts one component per UID.
+3. Place `components/Index.dll` or `components/Index.so` in the server's `components/` directory, alongside its Pawn component. Copy `include/omp_index.inc` from the same ZIP into your Pawn compiler's include path.
+4. Compile your script with `#include <omp_index>`. Start the server and check for `Index 2.0.0: loaded` and successful native calls. `idx_get_version` reports the loaded component version, while `IDX_INCLUDE_VERSION` identifies the include used at compile time.
 
-Compile the script with `#include <omp_index>`. Keep one handle array for each registry and check the returned `IDX_STATUS` before using any output.
+Keep one handle array for each registry and check the returned `IDX_STATUS` before using any output.
 
 ```pawn
 #include <open.mp>
 #include <omp_index>
 
 new g_ClanIndex[IDX_HANDLE_CELLS];
-new bool:g_ClanIndexCreated;
 
 main() {}
 
@@ -26,8 +28,6 @@ public OnGameModeInit() {
 		printf("[Index] Registry creation failed: %d", _:status);
 		return 1;
 	}
-
-	g_ClanIndexCreated = true;
 
 	new const clans[] = {12, 25, 48, 72, 105};
 	new const indices[] = {0, 1, 2, 3, 4};
@@ -47,18 +47,6 @@ public OnGameModeInit() {
 stock IDX_STATUS:GetClanIndex(clanid, &index) {
 	return idx_get(g_ClanIndex, clanid, index);
 }
-
-public OnGameModeExit() {
-	if (!g_ClanIndexCreated) return 1;
-
-	new IDX_STATUS:status = idx_destroy(g_ClanIndex);
-
-	if (status != IDX_OK) {
-		printf("[Index] Registry destruction failed: %d", _:status);
-	}
-
-	return 1;
-}
 ```
 
 IDs and group keys may use every signed Pawn cell value. For direct and bidirectional registries, the stored index must be nonnegative. Check the result and the bounds of any Pawn array before indexing it. The script owns the lifetime and identifiers of players, vehicles and other entities, the synchronization with its arrays and database, and treatment of every status. A successful lookup gives the stored index and does not establish that an engine entity or external database row still exists.
@@ -69,9 +57,9 @@ The [examples](examples/) cover account ↔ player lookup, staged reloads and pr
 
 Give `idx_create` a zero-initialized result array or a stale handle. It refuses to replace a currently live handle and preserves the array on failure. A live token from another AMX returns `IDX_ERROR_WRONG_OWNER`. `idx_destroy` leaves the original three Pawn cells unchanged while invalidating every copy of the token. Keep handles inside one component lifetime and treat their contents as opaque.
 
-Registries belong to the creating AMX. Unloading that script destroys its registries without further allocation. A surviving filterscript keeps its own registries across GMX. A reloaded main script receives a fresh owner attachment, even when the server reuses an AMX address. Main-thread calls are synchronous, and reserve, shrink, clear or table growth can cause noticeable work on a large record.
+Registries belong to the creating AMX. Unloading a gamemode or filterscript destroys its registries without further allocation. A filterscript that stays loaded across GMX keeps its own registries. Any reloaded script receives a fresh owner attachment even when the server reuses an AMX address. Use `idx_destroy` for early release and rely on automatic cleanup at server shutdown, when native dispatch may already be closed. Calls are synchronous on the server thread. Reserve, shrink, clear and table growth can do substantial work on a large registry.
 
-Build candidate data in a temporary registry. After checking each batch and any related Pawn state, swap the registry contents in one call and destroy the temporary handle to release the old data. Pair and memory budgets apply while both copies are live.
+`idx_set_many` and `idx_remove_many` apply an entire pair batch atomically. The lookup batches return a status for each row. Group registries change one membership at a time. To publish a complete replacement, populate a temporary registry of the same kind. Check each batch or membership write and the related Pawn state, then use `idx_swap` to publish the registry contents in one call. Destroy the temporary handle to release the old data. Pair and memory budgets apply while both copies are live. Application arrays and database state have their own update contracts.
 
 See the [24-native API and compatibility matrix](docs/omp-index-v2-api.md), the [pair transaction contracts](docs/omp-index-v2-design.md#public-api), and the [group registry architecture](docs/omp-index-v2-groups.md). The Pawn include also provides six stocks.
 
@@ -137,4 +125,17 @@ The memory budget covers slot metadata, owner contexts, registry objects and the
 
 ## Migration from IndexWeaver 1.x
 
-Replace the old include and implicit integer categories with explicitly owned registries. Replace the `-1` miss convention with `IDX_ERROR_NOT_FOUND` and inspect other errors separately. Replace global category clearing with per-handle clear or destroy. Use the application lifecycle to manage other data that used to share a category or rely on a global GMX reset. The [technical audit](docs/omp-index-v2-audit.md) documents the older native sets and behavior.
+Replace `#include <indexweaver>` with `#include <omp_index>`, migrate all legacy native calls and recompile each script. Create an `IDX_DIRECT` registry per category in its owning script. Choose `IDX_BIJECTIVE` only when each index has a unique owner and you need inverse lookup. If scripts shared an old category, keep the new registry in one owner and route other scripts' requests through that owner.
+
+| IndexWeaver 1.x | omp-index 2.0.0 |
+| --- | --- |
+| `SetMapIndex`, `GetMapIndex`, `HasMapIndex`, `RemoveMapIndex` | Use `idx_set`, `idx_get`, `idx_has` and `idx_remove` with a handle. Replace the `-1` miss convention with `IDX_ERROR_NOT_FOUND` for `idx_get`. Check `IDX_OK` before using the output. |
+| `ClearMapRegistry`, `ReserveMapRegistry`, `CountMapRegistry` | Use `idx_clear`, `idx_reserve` and `idx_count` on the owned pair registry. Reserve uses the v2 resource limits. |
+| `ClearAllMapRegistries`, `CountAllMapRegistries` | Clear, destroy or count registries through their owning scripts. Keep any application-wide registry inventory in the application. |
+| `SetMapDebugLevel`, `GetMapDebugLevel` | Handle `IDX_STATUS` values in the script and use `idx_get_stats` for owned-registry diagnostics. |
+
+Repopulate your registries from the application's authoritative data. After GMX, the new gamemode builds its own registries and surviving filterscripts decide how to refresh references to gamemode entities. [Historical IndexWeaver API and behavior](docs/omp-index-v2-audit.md#current-110-source)
+
+## License
+
+omp-index is released under the MIT License. Release ZIPs include the project license and the corresponding third-party notices under `licenses/`. [MIT license](LICENSE) · [Dependency versions and attribution](docs/omp-index-v2-audit.md#dependency-migration-proposal)

@@ -1,6 +1,6 @@
 # omp-index 2.0.0 API and registry compatibility
 
-All public declarations and Pawn stocks are in [omp_index.inc](../include/omp_index.inc). The component runs synchronously on the open.mp server thread. Calls on an owned registry validate its three-cell handle, live generation and AMX owner. A valid owned handle of an incompatible kind returns `IDX_ERROR_MODE`. Numeric statuses and the original pair operations are specified in the [core design](omp-index-v2-design.md#public-api).
+The public API consists of 24 natives and six Pawn stocks. The component runs synchronously on the open.mp server thread. Registry calls validate the three-cell handle, live generation and AMX owner. A valid owned handle of an incompatible kind returns `IDX_ERROR_MODE`. [Pawn declarations](../include/omp_index.inc) · [Statuses and pair contracts](omp-index-v2-design.md#public-api)
 
 ## Native compatibility
 
@@ -22,10 +22,10 @@ All public declarations and Pawn stocks are in [omp_index.inc](../include/omp_in
 | `idx_remove_index` | — | Yes | — | Removes a pair by its unique inverse index. |
 | `idx_remove_if` | Yes | Yes | — | Removes an ID only if its current index equals the expected value. |
 | `idx_compare_exchange` | Yes | Yes | — | Remaps an ID only if its index equals the expected value. |
-| `idx_set_many` | Yes | Yes | — | Applies an atomic pair batch. |
+| `idx_set_many` | Yes | Yes | — | Applies an atomic pair batch. Reports row-attributable failures through `failed_row`. |
 | `idx_get_many` | Yes | Yes | — | Writes per-row forward lookup statuses and hit values. |
 | `idx_get_ids_many` | — | Yes | — | Writes per-row inverse lookup statuses and hit values. |
-| `idx_remove_many` | Yes | Yes | — | Removes an atomic batch of IDs. |
+| `idx_remove_many` | Yes | Yes | — | Removes an atomic batch of IDs. Reports row-attributable failures through `failed_row`. |
 | `idx_get_stats` | Layout 1 | Layout 1 | Layout 2 | Returns the versioned statistics payload. |
 | `idx_get_version` | Global | Global | Global | Returns the loaded component's major, minor and patch versions. |
 | `idx_group_create` | — | — | Creates | Creates an empty group registry under the same handle and quota rules. |
@@ -33,7 +33,20 @@ All public declarations and Pawn stocks are in [omp_index.inc](../include/omp_in
 | `idx_group_get_key` | — | — | Yes | Writes the signed key for an existing member. |
 | `idx_group_read` | — | — | Yes | Writes a bounded unordered page of member IDs, plus written and total counts. |
 
-The six Pawn stocks are `idx_validate`, `idx_insert`, `idx_update`, `idx_has`, `idx_has_index` and `idx_error_string`. Validation works on all three kinds. Insert, update and has wrap the existing pair functions. Has-index requires a bidirectional registry. Error-string is independent of any registry.
+## Pawn stocks
+
+| Stock | Contract |
+| --- | --- |
+| `idx_validate` | Checks a handle through `idx_count` on any registry kind. |
+| `idx_insert` | Calls `idx_set` with `IDX_INSERT_ONLY` on a pair registry. |
+| `idx_update` | Calls `idx_set` with `IDX_UPDATE_ONLY` on a pair registry. |
+| `idx_has` | Checks an ID in a pair registry. A hit or miss returns `IDX_OK` and writes a Boolean. |
+| `idx_has_index` | Checks an index in a bidirectional registry. A hit or miss returns `IDX_OK` and writes a Boolean. |
+| `idx_error_string` | Formats an `IDX_STATUS` as a null-terminated string in a caller-supplied buffer. An invalid status or negative capacity returns `IDX_ERROR_INVALID_ARGUMENT`. A short buffer returns `IDX_ERROR_CAPACITY`. |
+
+## Pair batches
+
+Each `idx_set_many` or `idx_remove_many` call is one atomic update to the pair registry. A failed call preserves all pairs. Use `failed_row` for the zero-based row identified by a row-attributable error. Pair readers return a call status plus one status for every requested row after validation. A result value is defined only for rows with `IDX_OK`. [Detailed pair batch contract](omp-index-v2-design.md#native-by-native-rationale-and-contracts)
 
 `idx_get_ids_many` checks every accessed query index for nonnegative values before resolving ownership and mode, as the scalar inverse getter does. An invalid query preserves both output arrays.
 

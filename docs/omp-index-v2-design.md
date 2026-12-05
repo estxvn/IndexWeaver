@@ -1,6 +1,6 @@
 # omp-index 2.0.0 architecture and approved core API
 
-The approved design combines the 20-native pair nucleus with four [group natives](omp-index-v2-api.md#group-natives). One registry manager owns handles, generations, resources and AMX lifetimes for every kind. The final storage choice remains open. See the [technical audit](omp-index-v2-audit.md) and the [implementation and validation record](omp-index-v2-validation.md).
+The design combines 20 core natives with four group natives. One registry manager owns handles, generations, resources and AMX lifetimes for every kind. The selected storage engine for pairs and groups is `scalar75`. [Public API](omp-index-v2-api.md) · [Storage decision](measurements/engine-selection-x86/README.md) · [Production validation](omp-index-v2-validation.md#final-production-validation)
 
 ## Scope and architecture
 
@@ -19,9 +19,9 @@ The approved design combines the 20-native pair nucleus with four [group natives
 
 The engine takes fixed-width integers, exposes statuses, and builds independently of the SDK and AMX. Pair registries own a forward table and an optional inverse table. Group registries own a member-position map and a group map with packed buckets. The registry manager owns handles, allocation limits, slots and owners. The Pawn adapter validates native frames and AMX spans, binds them to the calling owner, and translates exceptions. The component owns the manager and its budget, loads startup configuration, registers natives, and handles AMX events and shutdown. The code layout uses `src/core/`, `src/pawn/`, a component entry point, `cmake/`, `include/`, and dedicated tests, examples and benchmark directories.
 
-The execution model is synchronous and restricted to the open.mp server thread. Engine callers must serialize access. There are no callbacks into Pawn while a native operation is in progress. Capacity changes and large clears can still take linear time. The batch limit bounds input and scratch size, while a time budget measured on real x86 servers determines safe workload guidance.
+The execution model is synchronous and restricted to the open.mp server thread. Engine callers must serialize access. There are no callbacks into Pawn while a native operation is in progress. Capacity changes and large clears can take linear time. The batch limit bounds input and scratch size. Qualification applies to the frozen Windows and Linux x86 packages on open.mp `v1.6.7.3218`. [Qualified packages and runtime](omp-index-v2-qualification.md#final-aws-production-qualification)
 
-The open.mp component name is `Index`. The CMake project and module target are `omp-index`, with a separate core target. The module sets `OUTPUT_NAME "Index"` and `PREFIX ""` to produce `Index.dll` on Windows and `Index.so` on Linux. The public file is `omp_index.inc`, the Pawn natives use the `idx_` prefix, and the C++ namespace is `omp_index`. The version is generated from the CMake project version. The include, version native, SDK metadata and package manifest report `2.0.0`. The proposal keeps UID `0x66A7B41CA0D8F3CF` as the identity of this component lineage. A clean installation replaces the old binary. In a migration test with both binaries present, the duplicate-UID behavior and resulting startup diagnostics must match the pinned loader. Supporting simultaneous installations would require a separate UID and its own qualification.
+The open.mp component name is `Index`. The CMake project and module target are `omp-index`, with a separate core target. The module sets `OUTPUT_NAME "Index"` and `PREFIX ""` to produce `Index.dll` on Windows and `Index.so` on Linux. The public file is `omp_index.inc`, the Pawn natives use the `idx_` prefix, and the C++ namespace is `omp_index`. The include, version native, SDK metadata and package manifest report `2.0.0`. The component keeps UID `0x66A7B41CA0D8F3CF` from IndexWeaver. Replace the old binary during installation so only one component with that UID is present.
 
 ## Handles and ownership
 
@@ -31,7 +31,7 @@ Each Pawn call references a fixed three-cell array. The cells carry the one-base
 | --- | --- | --- | --- |
 | One cell | 12 slot bits, 20 generation bits, with reserved invalid encodings | About 1 million cycles, or 17 minutes at 1,000 destroys/s | Simple scalar ABI, with exhaustion plausible for a long-running server. |
 | Two cells | 12 slot bits, 52 generation bits | About 4.5 quadrillion cycles, or 143,000 years at 1,000 destroys/s | Viable. Packed fields couple capacity and generation width to the ABI. A fixed array still crosses AMX as one argument. |
-| Three cells | One one-based slot cell and two generation cells | About 18.4 quintillion cycles, or 585 million years at 1,000 destroys/s | Proposed. Fixed array costs 12 bytes in Pawn and keeps both fields independently encoded. |
+| Three cells | One one-based slot cell and two generation cells | About 18.4 quintillion cycles, or 585 million years at 1,000 destroys/s | Selected. Fixed array costs 12 bytes in Pawn and keeps both fields independently encoded. |
 
 Use an intrusive free list in slot metadata and an intrusive live-slot list per owner. Free slots are reused before the pool grows. Creation searches the attached AMXs for the owner, then allocates a slot in amortized O(1) plus payload allocation and optional later table reservation. Resolution is O(1), and unlinking is allocation-free O(1) before destroying the payload. Each slot increments its generation on release. Releasing a live slot at generation `UINT64_MAX` permanently retires it. A retired slot counts against the physical pool limit. Resource exhaustion returns `IDX_ERROR_CAPACITY`. No slot is assigned or incremented during data operations. Retain only bounded metadata at the simultaneous-use high-water mark and, in the exceptional retirement path, any retired metadata up to the cap. Release registry table allocations on destruction. Keep generations across all script resets in a component lifetime. Handles are valid only within that lifetime and must not be persisted across a process restart or reused after component replacement.
 
@@ -39,7 +39,7 @@ An AMX load attaches a stable owner record after cleaning up any earlier binding
 
 ## Storage and commit protocol
 
-Keep a single production storage implementation private. The preferred candidate is a fixed-width flat table with inline key/value cells per occupied slot, separate occupancy metadata, lazy allocation, bounded load, mixed/seeded 32-bit hashing, and full key equality. Backward-shift deletion or an equivalently validated scheme must keep churn from accumulating tombstones. Lookup probes at most one full table cycle. Measure tiny-table initialization, long churn, locality, collisions, and rehash overlap before selecting the production table. A first-party table earns its maintenance cost only if an existing pinned container misses the required failure or cost envelope.
+`scalar75` uses lazily allocated flat tables with fixed-width entries, byte fingerprints, seeded 32-bit hashing, full-key equality and a 75% load ceiling. It uses linear probing and backward-shift deletion. Lookup probes at most one full table cycle. The following alternatives describe the original evaluation. [Controlled comparison and selection](measurements/engine-selection-x86/README.md)
 
 | Candidate | What to verify |
 | --- | --- |
@@ -55,7 +55,7 @@ For batch writes, validate all modes against the **pre-operation** state. Build 
 
 ## Resource accounting
 
-| Startup limit | Proposed initial value | Semantics |
+| Startup limit | Default | Semantics |
 | --- | ---: | --- |
 | Materialized slots | 1,024 | Bounds total slot metadata, including retired slots and the free list. |
 | Live registries per AMX | 128 | Isolates a script's slot consumption. |
@@ -89,7 +89,7 @@ Modes are `IDX_DIRECT = 0` and `IDX_BIJECTIVE = 1`. Write modes are `IDX_UPSERT 
 
 The adapter validates the exact native frame and scalar forms, checks declared lengths and complete accessed AMX cell ranges, checks aliases, then resolves handles and validates modes before engine operations. Every writable span must be disjoint from the other writable spans and all accessed input spans, including the handle. Read-only spans may alias. Use offset and alignment checks with widened arithmetic, active static-or-heap and stack ranges, and the runtime AMX data base. Reject a negative length as an invalid argument and an accessed prefix longer than its declared capacity as a capacity error. The native cannot infer the source Pawn array's true object extent from its AMX address. A caller must supply truthful array capacities. A zero-row call still validates the handle, mode, nonnegative lengths, and any mandatory scalar output. It touches no batch array elements. Resolve and snapshot inputs before writing outputs. Catch exceptions at the AMX boundary, and ensure that every commit path has only guaranteed no-throw operations.
 
-Proposed signatures. Field-index constants define the layouts for statistics and version arrays.
+Core native signatures. Field-index constants define the layouts for statistics and version arrays.
 
 ```pawn
 native IDX_STATUS:idx_create(IDX_MODE:mode, handle[IDX_HANDLE_CELLS]);
@@ -165,13 +165,15 @@ Provide `idx_validate` as a Pawn stock delegating to `idx_count`, and `idx_error
 | --- | --- |
 | Implicit category key | Own explicitly initialized registry arrays in each script. Use direct mode for independent categories and bijection where both directions are meaningful. Handle creation failures before loading rows. |
 | `GetMapIndex` with `-1` as absence | Check `idx_get` for `IDX_OK`, then check the index against the target array's bounds and the entity's lifetime. Handle `IDX_ERROR_NOT_FOUND` separately. |
-| Global clear/debug setting | Call `idx_clear` or `idx_destroy` on the script's records. Configure diagnostics at startup or use `idx_get_stats`. |
+| Global clear/debug setting | Call `idx_clear` or `idx_destroy` on the script's records. Check statuses and use `idx_get_stats` for owned-registry diagnostics. |
 | Reload with clear then insert | Create temporary records, reserve, fill through bounded batches, validate the staged data, swap it into use, and destroy the temporary record holding the old state. Check that the simultaneous pair and memory budgets permit both payloads. |
 | PostgreSQL entity rows | Pass a checked signed cell ID from the query result and a validated gamemode local index. A failed query or load leaves the active index and Pawn data in place. At publish time make the script's array switch and registry swap part of its own synchronous update sequence. |
 
-Planned runnable fixtures cover account ID ↔ playerid, clan and property IDs → slots, persistent vehicle ID → vehicleid, bounded bulk load, validated swaps, conditional updates and disconnect cleanup. Pawn owns player, vehicle and database row lifetimes, its own array bounds and data, updates of derived indexes, and treatment of every returned status. Engine atomicity covers only engine state.
+Runnable examples cover account ID ↔ playerid, bounded bulk load, validated swaps, conditional removal and grouping properties by owner. Pawn owns player, vehicle and database row lifetimes, its own array bounds and data, updates of derived indexes, and treatment of every returned status. Engine atomicity covers only engine state. [Pawn examples](../examples/) · [Migration from 1.x](../README.md#migration-from-indexweaver-1x)
 
 ## Build and validation gates
+
+The gates below record the original design requirements. The production validation record identifies the evidence that closed the qualified Windows and Linux x86 scope. [Final production validation](omp-index-v2-validation.md#final-production-validation)
 
 Use target-based CMake and central FetchContent declarations patterned after `omp-mmdb`. Pin the SDK and each source dependency, audit nested projects and licenses, and support cached or prepopulated sources. Engine-only configuration builds and runs with no SDK, Pawn compiler or downloaded runtime. Pin test server archives by cryptographic hash and independently verify actual PE/ELF architecture. Use x86 Windows and Linux for component distribution and real open.mp validation, and x86/x64 where feasible for the standalone engine matrix. Debug compilers retain their checked-iterator settings. Generate draft packages and checksums in CI as artifacts for review.
 
@@ -186,4 +188,4 @@ Use target-based CMake and central FetchContent declarations patterned after `om
 
 Proposed performance review thresholds are to flag equivalent forward lookup median regressions greater than 20% versus 1.1.0 at 10k, 100k and 1m pairs, and to investigate p99 above 5 ms for a normal, already-reserved maximum batch on the qualified x86 hosts. Evaluate growth and shrink p99 separately. Use a comparison tolerance for host variation and record actual differences with confidence and workload context. Gate the backend on the stated transaction and allocator properties first. Shorter batches or narrower defaults may result from real-server latency tests before qualification. The stock Pawn array remains the expected lowest-overhead control for a bounded dense ID domain.
 
-The [validation record](omp-index-v2-validation.md) distinguishes compiler checks of the include from runtime checks of native behavior and records the remaining qualification work.
+The validation record distinguishes compiler checks of the include from runtime checks of native behavior. [Validation record](omp-index-v2-validation.md)

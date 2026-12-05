@@ -1,6 +1,6 @@
 # Storage decision and qualification protocol
 
-The 2.0.0 public surface is frozen at 24 natives and six Pawn stocks. The decision concerns an internal table shared by direct, bidirectional and group registries. The current scalar table at commit `4e89a171ab4facf16f7a2a9b7ace3352a58c5552` is the reference. The [historical comparisons](omp-index-v2-storage.md) remain evidence for their recorded binaries and host conditions.
+The 2.0.0 public surface is frozen at 24 natives and six Pawn stocks. The decision concerns an internal table shared by direct, bidirectional and group registries. The scalar table at commit `4e89a171ab4facf16f7a2a9b7ace3352a58c5552` served as the comparison reference. The status entries below record the earlier decision and protocol. [Historical comparisons](omp-index-v2-storage.md) · [Final production qualification](omp-index-v2-qualification.md#final-aws-production-qualification)
 
 ## Decision criteria
 
