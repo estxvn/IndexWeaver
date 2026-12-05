@@ -112,14 +112,14 @@ CC=clang-18 CXX=clang++-18 LLVM_COV=llvm-cov-18 LLVM_PROFDATA=llvm-profdata-18 \
 
 All options use positive integer values under `omp_index` in the server configuration. Adjust the defaults to measured workloads on the target host.
 
-| Option | Default | Meaning |
-| --- | ---: | --- |
-| `max_slots` | 1,024 | Maximum materialized slots, including retired slots. |
-| `max_registries_per_amx` | 128 | Maximum live registry count for a single AMX. Must fit within `max_slots`. |
-| `max_pairs_per_registry` | 1,048,576 | Maximum active pairs or memberships in a registry. Also caps pair reservation. |
-| `max_total_pairs` | 2,097,152 | Maximum combined pairs and memberships, including staging registries. |
-| `max_batch_rows` | 4,096 | Maximum rows per bulk native or group page. |
-| `max_requested_bytes` | 134,217,728 | Maximum requested bytes tracked by the manager. Includes retained capacity and simultaneous scratch and replacement allocations. |
+| Option                   |     Default | Meaning                                                                                                                          |
+| ------------------------ | ----------: | -------------------------------------------------------------------------------------------------------------------------------- |
+| `max_slots`              |       1,024 | Maximum materialized slots, including retired slots.                                                                             |
+| `max_registries_per_amx` |         128 | Maximum live registry count for a single AMX. Must fit within `max_slots`.                                                       |
+| `max_pairs_per_registry` |   1,048,576 | Maximum active pairs or memberships in a registry. Also caps pair reservation.                                                   |
+| `max_total_pairs`        |   2,097,152 | Maximum combined pairs and memberships, including staging registries.                                                            |
+| `max_batch_rows`         |       4,096 | Maximum rows per bulk native or group page.                                                                                      |
+| `max_requested_bytes`    | 134,217,728 | Maximum requested bytes tracked by the manager. Includes retained capacity and simultaneous scratch and replacement allocations. |
 
 The memory budget covers slot metadata, owner contexts, registry objects and their live storage allocations. It also counts allocated-but-empty capacity and temporary buffers during reserve, shrink or bulk writes. Allocator metadata, native stack usage, runtime objects outside the controlled allocator and process RSS are measured separately. A reserve failure can leave additional table capacity available. It preserves the associations. Destroying a registry releases its storage and returns its slot to the free list. Slot storage is retained up to bounded high-water capacity until shutdown.
 
@@ -127,12 +127,12 @@ The memory budget covers slot metadata, owner contexts, registry objects and the
 
 Replace `#include <indexweaver>` with `#include <omp_index>`, migrate all legacy native calls and recompile each script. Create an `IDX_DIRECT` registry per category in its owning script. Choose `IDX_BIJECTIVE` only when each index has a unique owner and you need inverse lookup. If scripts shared an old category, keep the new registry in one owner and route other scripts' requests through that owner.
 
-| IndexWeaver 1.x | omp-index 2.0.0 |
-| --- | --- |
+| IndexWeaver 1.x                                               | omp-index 2.0.0                                                                                                                                                                        |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SetMapIndex`, `GetMapIndex`, `HasMapIndex`, `RemoveMapIndex` | Use `idx_set`, `idx_get`, `idx_has` and `idx_remove` with a handle. Replace the `-1` miss convention with `IDX_ERROR_NOT_FOUND` for `idx_get`. Check `IDX_OK` before using the output. |
-| `ClearMapRegistry`, `ReserveMapRegistry`, `CountMapRegistry` | Use `idx_clear`, `idx_reserve` and `idx_count` on the owned pair registry. Reserve uses the v2 resource limits. |
-| `ClearAllMapRegistries`, `CountAllMapRegistries` | Clear, destroy or count registries through their owning scripts. Keep any application-wide registry inventory in the application. |
-| `SetMapDebugLevel`, `GetMapDebugLevel` | Handle `IDX_STATUS` values in the script and use `idx_get_stats` for owned-registry diagnostics. |
+| `ClearMapRegistry`, `ReserveMapRegistry`, `CountMapRegistry`  | Use `idx_clear`, `idx_reserve` and `idx_count` on the owned pair registry. Reserve uses the v2 resource limits.                                                                        |
+| `ClearAllMapRegistries`, `CountAllMapRegistries`              | Clear, destroy or count registries through their owning scripts. Keep any application-wide registry inventory in the application.                                                      |
+| `SetMapDebugLevel`, `GetMapDebugLevel`                        | Handle `IDX_STATUS` values in the script and use `idx_get_stats` for owned-registry diagnostics.                                                                                       |
 
 Repopulate your registries from the application's authoritative data. After GMX, the new gamemode builds its own registries and surviving filterscripts decide how to refresh references to gamemode entities. [Historical IndexWeaver API and behavior](docs/omp-index-v2-audit.md#current-110-source)
 

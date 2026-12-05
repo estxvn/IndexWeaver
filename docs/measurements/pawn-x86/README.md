@@ -12,22 +12,22 @@ Each method is checked row by row before measurement, then checked by sample che
 
 Values are medians in milliseconds for 24,576 queries. The dense Pawn array and dense point-native columns provide the direct comparison for bounded IDs. The remaining columns use the sparse dataset.
 
-| Platform | Mappings | Dense array | Dense point native | Sparse linear | Sparse binary | Sparse hash | Sparse point native | Sparse native batch |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Windows x86 | 100 | 3 | 4 | 55 | 14 | 5 | 4 | 2 |
-| Windows x86 | 1,000 | 8 | 11 | 582 | 21 | 6 | 5 | 1 |
-| Windows x86 | 10,000 | 3 | 4 | 5,995 | 29 | 6 | 5 | 2 |
-| Windows x86 | 100,000 | 3 | 5 | — | 35 | 6 | 5 | 2 |
-| Linux x86 | 100 | 1 | 2 | 29 | 8 | 3 | 3 | 1 |
-| Linux x86 | 1,000 | 2 | 2 | 271 | 12 | 3 | 2 | 1 |
-| Linux x86 | 10,000 | 1 | 3 | 2,649 | 15 | 3 | 2 | 1 |
-| Linux x86 | 100,000 | 1 | 3 | — | 19 | 3 | 2 | 1 |
+| Platform    | Mappings | Dense array | Dense point native | Sparse linear | Sparse binary | Sparse hash | Sparse point native | Sparse native batch |
+| ----------- | -------: | ----------: | -----------------: | ------------: | ------------: | ----------: | ------------------: | ------------------: |
+| Windows x86 |      100 |           3 |                  4 |            55 |            14 |           5 |                   4 |                   2 |
+| Windows x86 |    1,000 |           8 |                 11 |           582 |            21 |           6 |                   5 |                   1 |
+| Windows x86 |   10,000 |           3 |                  4 |         5,995 |            29 |           6 |                   5 |                   2 |
+| Windows x86 |  100,000 |           3 |                  5 |             — |            35 |           6 |                   5 |                   2 |
+| Linux x86   |      100 |           1 |                  2 |            29 |             8 |           3 |                   3 |                   1 |
+| Linux x86   |    1,000 |           2 |                  2 |           271 |            12 |           3 |                   2 |                   1 |
+| Linux x86   |   10,000 |           1 |                  3 |         2,649 |            15 |           3 |                   2 |                   1 |
+| Linux x86   |  100,000 |           1 |                  3 |             — |            19 |           3 |                   2 |                   1 |
 
 Dense Pawn array lookups had a lower or equal median than individual native lookups in all observed cases. The sparse native batch had the lowest median for these query streams. For example, at 10,000 sparse mappings, the Windows native point and batch samples ranged from 4 to 6 ms and 2 to 3 ms respectively. The Linux native point samples registered 2 ms and the batch ranged from 0 to 1 ms. Windows showed substantial shared-host variation at 1,000 mappings, including 511 to 1,659 ms for sparse linear search. These timings characterize an aggregate workload in one benchmark callback. Fine-grained latency, isolated AMX transition cost, and synchronous update or rehash stalls require dedicated workloads and finer instrumentation.
 
 ## Raw samples
 
-| Platform | 100 mappings | 1,000 mappings | 10,000 mappings | 100,000 mappings |
-| --- | --- | --- | --- | --- |
+| Platform    | 100 mappings                | 1,000 mappings               | 10,000 mappings               | 100,000 mappings               |
+| ----------- | --------------------------- | ---------------------------- | ----------------------------- | ------------------------------ |
 | Windows x86 | [CSV](windows/pawn-100.csv) | [CSV](windows/pawn-1000.csv) | [CSV](windows/pawn-10000.csv) | [CSV](windows/pawn-100000.csv) |
-| Linux x86 | [CSV](linux/pawn-100.csv) | [CSV](linux/pawn-1000.csv) | [CSV](linux/pawn-10000.csv) | [CSV](linux/pawn-100000.csv) |
+| Linux x86   | [CSV](linux/pawn-100.csv)   | [CSV](linux/pawn-1000.csv)   | [CSV](linux/pawn-10000.csv)   | [CSV](linux/pawn-100000.csv)   |

@@ -8,17 +8,17 @@ The [qualification workflow](../.github/workflows/qualify.yml) runs on the devel
 
 The `final-aws-01` lanes ran on separate AWS Lightsail guests with official open.mp `v1.6.7.3218`, the pinned Pawn toolchains, and the exact preserved archives. The workloads started on December 4, 2026 at 02:22:39 UTC (Windows) and 02:22:31 UTC (Linux).
 
-| Platform | Measured workload | Monotonic server span | Verified operations | Native and server exit | Local replay |
-| --- | ---: | ---: | ---: | --- | --- |
-| Windows x86 | 86,400.058 s | 86,429.061732400 s | 200,452,077 | 0 / 0 | PASS |
-| Linux x86 | 86,400.040 s | 86,424.630964218 s | 200,462,445 | 0 / 0 | PASS |
+| Platform    | Measured workload | Monotonic server span | Verified operations | Native and server exit | Local replay |
+| ----------- | ----------------: | --------------------: | ------------------: | ---------------------- | ------------ |
+| Windows x86 |      86,400.058 s |    86,429.061732400 s |         200,452,077 | 0 / 0                  | PASS         |
+| Linux x86   |      86,400.040 s |    86,424.630964218 s |         200,462,445 | 0 / 0                  | PASS         |
 
 The combined operation count was 400,914,522. Each lane completed 1,441 full reference-model checkpoints. The measured workloads shared about 86,392 seconds, at one-second UTC log resolution. The original parallel dispatch and per-platform 86,400-second gates passed. Both guest boot and workload process identities remained continuous. Maximum callback gaps were 452 ms on Windows and 147 ms on Linux. All original workload, lifecycle, RSS and guest checks passed. Local replay verified both 13-file inventories and matched both remote verdicts. The earlier preflights and interrupted laptop attempt retain their historical scope.
 
-| Platform | Exact Release ZIP SHA-256 | Executed component SHA-256 |
-| --- | --- | --- |
+| Platform    | Exact Release ZIP SHA-256                                          | Executed component SHA-256                                         |
+| ----------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
 | Windows x86 | `8930d063ce5db419f3ba551355caebf552bd66746d8cd57acaf8f0bd54474d03` | `cf163ba8ee164bccf721c5301570e5d5c9589af95eba5302dc33288ac65bc99b` |
-| Linux x86 | `a54fba9fb5d930ffeb3db275f0df7b207cbb82cb1dd9aebf3e06b47df7f56707` | `f4dffdf4461032def9aef47444306aa06d6dc307ebcdb0da880dab76b5ec4ca7` |
+| Linux x86   | `a54fba9fb5d930ffeb3db275f0df7b207cbb82cb1dd9aebf3e06b47df7f56707` | `f4dffdf4461032def9aef47444306aa06d6dc307ebcdb0da880dab76b5ec4ca7` |
 
 The closure archive `omp-index-2.0.0-cierre-produccion-final-aws-01.zip` retains the original evidence, native supervisor records, local replay, package and runtime provenance, telemetry analysis, gate matrix and residual risks. The matching SHA-256 sidecar and extraction verification are stored with the archive. [Validation scope](omp-index-v2-validation.md#final-production-validation).
 
@@ -32,13 +32,13 @@ For container builds, use a native Linux checkout. A Windows checkout mounted in
 
 Run the official pinned open.mp archive with the corresponding pinned Pawn compiler and candidate stage. The stage contains `components/Index.dll` on Windows or `components/Index.so` on Linux and `include/omp_index.inc` on both platforms. Use an evidence path distinct from all earlier results.
 
-~~~sh
+```sh
 python scripts/openmp_integration.py \
   --archive OPENMP_ARCHIVE --stage EXTRACTED_VERIFIED_PACKAGE \
   --package CANDIDATE_ZIP --expected-commit FULL_COMMIT \
   --pawncc PINNED_PAWNCC --evidence QUALIFICATION_JSON \
   --duration 86400 --qualification
-~~~
+```
 
 The runner first checks the package checksum, clean source stamp and manifest. It compares every staged file to its manifest digest, then verifies the runtime archive and copied component. The result includes package, component, official executable, Pawn compiler, AMX, exact runtime configuration and runner hashes. The build metadata records the configured dependency pins, source override flag and toolchain. The process uses a private temporary server directory bound only to loopback. The result file signals that the run has started while the server and RSS logs accumulate. The final verdict is written after server exit and evidence validation.
 

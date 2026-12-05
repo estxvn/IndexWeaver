@@ -4,12 +4,12 @@ The 2.0.0 public surface is frozen at 24 natives and six Pawn stocks. The decisi
 
 ## Decision criteria
 
-| Criterion | Evidence |
-| --- | --- |
+| Criterion                | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Integrity and allocation | A proposed production implementation must support complete guarded commits after preflight, exact full-cell equality, safe collision termination, and correct probes after growth, backward movement, removal and shrink. Allocation failures must preserve the published relationships. Reused slots and AMX owners must preserve their existing guarantees. Use checked Windows Debug and Linux sanitizers on the integrated code. |
-| Memory | Record live and peak requested bytes at equal row counts and physical load. Include rehash overlap, scratch and representative stage-and-swap budgets for pairs and groups. An improvement at lower physical load comes with its own byte cost. |
-| Throughput and latency | Use paired traces for each platform and seed. Compare hit, miss, replace, remove and steady churn, and identify whether a measured percentile describes one operation or an aggregate per block. Verify that a modification preserves the checked logical trace. |
-| Complexity | Favor a change with a clear invariant, dependable exception boundaries and repeatable advantages across the relevant workloads. Retain the simpler scalar table when a faster miss comes with meaningful recurring hit, erase, memory or maintenance costs. |
+| Memory                   | Record live and peak requested bytes at equal row counts and physical load. Include rehash overlap, scratch and representative stage-and-swap budgets for pairs and groups. An improvement at lower physical load comes with its own byte cost.                                                                                                                                                                                      |
+| Throughput and latency   | Use paired traces for each platform and seed. Compare hit, miss, replace, remove and steady churn, and identify whether a measured percentile describes one operation or an aggregate per block. Verify that a modification preserves the checked logical trace.                                                                                                                                                                     |
+| Complexity               | Favor a change with a clear invariant, dependable exception boundaries and repeatable advantages across the relevant workloads. Retain the simpler scalar table when a faster miss comes with meaningful recurring hit, erase, memory or maintenance costs.                                                                                                                                                                          |
 
 Report the median paired delta along with variation across seeds and operating systems. Investigate and record material regressions against IndexWeaver 1.1.0. The earlier 20% forward-lookup flag is a review signal. It expresses a workload that needs explanation and operational context. A difference near timer or host variation does not establish a meaningful advantage.
 
@@ -37,11 +37,11 @@ Run the Windows and Linux x86 Debug and Release suites, Linux sanitizer and fuzz
 
 The independent review examined `4e89a171ab4facf16f7a2a9b7ace3352a58c5552` before selection. It traced allocation, AMX ownership and reference validation, transaction publication, group bucket lifetimes, page bounds and output preservation against the implementation and the pinned SDK.
 
-| Observation | Evidence and disposition |
-| --- | --- |
-| Configuration registration can allocate in the host | The component now contains configuration-default registration failures and reports the failure through the host logger. Startup still validates every configured limit before enabling native dispatch. Checked against the pinned server's configuration path and by Linux x86 component syntax compilation. |
-| Pawn event registration can decline a handler or fail during allocation | The component publishes its subscription owner only after a successful registration and closes dispatch on failure. The fake-dispatcher regression covers rejection, allocation exception, first acceptance and repeated attachment. The Linux x86 Pawn boundary test passed. |
-| Unconditional deletion can probe the same table twice | The current pair path resolves the value before calling table erase. The group path also resolves the membership position before erase. Treat this separately from the hash table's backshift cost and compare a one-probe erase on the same reference layout before integration. |
+| Observation                                                             | Evidence and disposition                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Configuration registration can allocate in the host                     | The component now contains configuration-default registration failures and reports the failure through the host logger. Startup still validates every configured limit before enabling native dispatch. Checked against the pinned server's configuration path and by Linux x86 component syntax compilation. |
+| Pawn event registration can decline a handler or fail during allocation | The component publishes its subscription owner only after a successful registration and closes dispatch on failure. The fake-dispatcher regression covers rejection, allocation exception, first acceptance and repeated attachment. The Linux x86 Pawn boundary test passed.                                 |
+| Unconditional deletion can probe the same table twice                   | The current pair path resolves the value before calling table erase. The group path also resolves the membership position before erase. Treat this separately from the hash table's backshift cost and compare a one-probe erase on the same reference layout before integration.                             |
 
 This review substantiated the two startup failures. The final source audit still needs the selected table, the integrated regressions, and the final runtime evidence.
 
@@ -53,12 +53,12 @@ The final workload exercises short-lived slots, persistent representative pair i
 
 The six-second Linux x86 preflight used the earlier 1:N package with the new workload. It exercised 16,851 modeled operations, 472 cross-kind slot reuses, 472 movements and one capacity cycle. The verifier passed seven checks, including rejection of short qualification, missing measurements, stalled callbacks and package mismatch. See the [strict runner instructions](omp-index-v2-qualification.md) and the [preflight evidence](measurements/qualification-preflight/linux-x86-mixed-six-seconds.json).
 
-| Evidence | Current status |
-| --- | --- |
-| Earlier pair-only continuous runs | Interrupted at 15 hours and 59 minutes on both platforms. Original binaries and evidence retained. |
+| Evidence                                      | Current status                                                                                              |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Earlier pair-only continuous runs             | Interrupted at 15 hours and 59 minutes on both platforms. Original binaries and evidence retained.          |
 | Controlled repeat and final backend selection | Complete. Windows and Linux x86 both passed the six-variant matrix. Selected the existing scalar 75% table. |
-| Final adversarial audit | Pending comprehensive review of the selected implementation. Preliminary review evidence is recorded above. |
-| Continuous run of the final exact binary | Pending final audit, candidate freeze and audited package builds. |
+| Final adversarial audit                       | Pending comprehensive review of the selected implementation. Preliminary review evidence is recorded above. |
+| Continuous run of the final exact binary      | Pending final audit, candidate freeze and audited package builds.                                           |
 
 Passing the earlier pair-only or 1:N smoke runs qualifies only the measured aspects of those named revisions. Stable qualification requires the final audit and both final continuous runs.
 

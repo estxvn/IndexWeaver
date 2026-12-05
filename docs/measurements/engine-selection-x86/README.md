@@ -10,10 +10,10 @@ On December 1, 2026 the coordinator ran Windows x86 Release on MSVC 19.52 and Li
 
 Each lane exercised 15 workloads with seeds 2026 through 2030. The 75 case/seed pairs produced 3,300 raw phase rows and 621 paired summaries. All 12 normal and synthetic executables passed their checks on each lane. These checks cover a failed growth reservation, preservation of entries and capacity, reuse under a rejected-allocation budget, and deallocation. Every compared trace agreed on operation counts, checksums and live rows. Quoted changes pair each variant against `scalar75` under the same case and seed. Positive deltas mean higher time.
 
-| Target | Evidence |
-| --- | --- |
+| Target      | Evidence                                                                                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Windows x86 | [Metadata](windows-x86/metadata.json) · [Raw samples](windows-x86/raw.csv) · [Paired summaries](windows-x86/paired-summary.json) · [Idle samples](windows-x86-host-quiet.json) |
-| Linux x86 | [Metadata](linux-x86/metadata.json) · [Raw samples](linux-x86/raw.csv) · [Paired summaries](linux-x86/paired-summary.json) · [Idle samples](linux-x86-host-quiet.json) |
+| Linux x86   | [Metadata](linux-x86/metadata.json) · [Raw samples](linux-x86/raw.csv) · [Paired summaries](linux-x86/paired-summary.json) · [Idle samples](linux-x86-host-quiet.json)         |
 
 The coordinator recorded `complete` at 16:56:22 Bogotá time. [Terminal state](coordinator-state.json)
 
@@ -23,14 +23,14 @@ The metadata records compiler flags, generated header and executable digests, ra
 
 Each cell shows the median of 13 workload-level paired changes, in percent, with Windows first and Linux second. The workload-level changes each use the median of five matched seed ratios. The combinations include nine equal-row cases, two fixed-load cases and two growth cases. They carry equal weight and express table behavior across the matrix. The two forced-collision cases are evaluated separately.
 
-| Variant | Hit Win / Linux | Miss Win / Linux | Erase Win / Linux | Churn Win / Linux |
-| --- | ---: | ---: | ---: | ---: |
-| `scalar75` | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
-| `scalar62` | −0.1 / −4.1 | −3.3 / −6.9 | −1.8 / −8.1 | −0.7 / −4.2 |
-| `scalar50` | −21.0 / −10.8 | −39.7 / −39.0 | −19.8 / −27.2 | −40.9 / −38.2 |
-| `scalar_distance4` | +3.7 / +5.5 | +9.1 / +12.3 | +0.4 / −3.2 | −8.9 / −11.2 |
-| `robin8` | +28.8 / +34.7 | −0.7 / −4.9 | +2.9 / +3.6 | −3.7 / −8.8 |
-| `robin4` | +25.1 / +27.2 | +0.1 / −2.1 | −1.6 / −3.1 | −1.3 / −3.6 |
+| Variant            | Hit Win / Linux | Miss Win / Linux | Erase Win / Linux | Churn Win / Linux |
+| ------------------ | --------------: | ---------------: | ----------------: | ----------------: |
+| `scalar75`         |           0 / 0 |            0 / 0 |             0 / 0 |             0 / 0 |
+| `scalar62`         |     −0.1 / −4.1 |      −3.3 / −6.9 |       −1.8 / −8.1 |       −0.7 / −4.2 |
+| `scalar50`         |   −21.0 / −10.8 |    −39.7 / −39.0 |     −19.8 / −27.2 |     −40.9 / −38.2 |
+| `scalar_distance4` |     +3.7 / +5.5 |     +9.1 / +12.3 |       +0.4 / −3.2 |      −8.9 / −11.2 |
+| `robin8`           |   +28.8 / +34.7 |      −0.7 / −4.9 |       +2.9 / +3.6 |       −3.7 / −8.8 |
+| `robin4`           |   +25.1 / +27.2 |      +0.1 / −2.1 |       −1.6 / −3.1 |       −1.3 / −3.6 |
 
 - The two Robin Hood variants trade higher hit, insertion and update costs for small median miss and churn gains. At one million sparse rows, `robin8` increased paired miss time by 25.3% on Windows and 20.9% on Linux. Its block p99 miss cost increased by 57.9% and 23.0%, respectively. At equal load in the wide case, `robin4` produced a 10.0% miss improvement on Linux and a 0.5% increase on Windows. These results favor keeping the scalar fingerprint and placement.
 - `scalar_distance4` reduced median churn time by 8.9% on Windows and 11.2% on Linux. The extra distance handling came with a recurring miss cost and limited change in erase. In the synthetic wide cluster, all three distance variants passed the integrity checks and incurred miss increases from 43% to 103% across both targets. The artificial same-home keys stress displacement saturation and wraparound. Ordinary workload timings are reported separately.
@@ -42,16 +42,16 @@ Each cell shows the median of 13 workload-level paired changes, in percent, with
 
 After the six-variant matrix, the pinned Linux x86 container replayed the exact historical pair-registry trace using GCC 13.3 with `-m32 -O3 -DNDEBUG -flto`. Six configurations ran in the same executable, including the archived 1.1 fast path and the selected direct backend. The 240 processes produced 1,640 phase rows. The table shows median paired percent changes of the selected direct backend against 1.1 fast. Each case uses five repeat indices with the fixed historical trace and the recorded order. [Replayed trace and timings](historical-linux-x86.csv)
 
-| Historical pattern | Rows | Insert | Hit | Miss | Remove |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Shuffled sparse | 1,000 | +43.7% | −27.6% | −39.2% | +77.8% |
-| Shuffled sparse | 10,000 | +24.7% | −32.6% | +132.2% | +81.5% |
-| Shuffled sparse | 100,000 | −16.1% | −68.1% | +6.7% | −22.6% |
-| Shuffled sparse | 1,000,000 | +4.9% | −34.4% | +33.3% | +58.9% |
-| Sequential | 1,000 | +15.3% | −54.5% | −44.4% | +76.3% |
-| Sequential | 10,000 | +11.8% | −35.2% | +173.7% | +73.2% |
-| Sequential | 100,000 | −8.0% | −37.5% | +22.5% | +2.4% |
-| Sequential | 1,000,000 | +17.4% | −31.6% | +56.2% | +48.5% |
+| Historical pattern |      Rows | Insert |    Hit |    Miss | Remove |
+| ------------------ | --------: | -----: | -----: | ------: | -----: |
+| Shuffled sparse    |     1,000 | +43.7% | −27.6% |  −39.2% | +77.8% |
+| Shuffled sparse    |    10,000 | +24.7% | −32.6% | +132.2% | +81.5% |
+| Shuffled sparse    |   100,000 | −16.1% | −68.1% |   +6.7% | −22.6% |
+| Shuffled sparse    | 1,000,000 |  +4.9% | −34.4% |  +33.3% | +58.9% |
+| Sequential         |     1,000 | +15.3% | −54.5% |  −44.4% | +76.3% |
+| Sequential         |    10,000 | +11.8% | −35.2% | +173.7% | +73.2% |
+| Sequential         |   100,000 |  −8.0% | −37.5% |  +22.5% |  +2.4% |
+| Sequential         | 1,000,000 | +17.4% | −31.6% |  +56.2% | +48.5% |
 
 The significant miss regressions are load- and distribution-dependent. In the shuffled 10,000-row case the separate measured medians are 13.55 ns for 1.1 and 26.97 ns for the selected backend. At one million rows the medians are 27.98 ns and 37.98 ns. The scalar table probes to a free slot on a miss. The archived implementation can also stop when its probe metadata rules out the key. The controlled comparison shows the cost of adding displacement metadata to the current layout in successful probes and synthesized clusters. This is consistent with retaining the simpler path and documenting the slower misses.
 
